@@ -12,7 +12,6 @@ You need the following things installed to get going.
 - boost
 - libcurl
 - crypto++
-- binaryen
 
 ### Windows
 Visual Studio and msys2 are supported.
