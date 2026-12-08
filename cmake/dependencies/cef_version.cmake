@@ -1,13 +1,13 @@
 # Pinned CEF binary distribution and its override. Used by cef.cmake at configure time and by cef_fetch.cmake in script
 # mode.
 
-set(NUI_CEF_PINNED_VERSION "154.0.34+g14c5a08+chromium-154.0.8037.98")
+set(NUI_CEF_PINNED_VERSION "158.0.7+g8900448+chromium-158.0.8127.108")
 set(NUI_CEF_DOWNLOAD_BASE_URL "https://cef-builds.spotifycdn.com")
 
-set(NUI_CEF_SHA256_linux64 "e87e2c76304372dd28b899ceb6efa4b353f52700594ddc358a8237ec07ec6492")
-set(NUI_CEF_SHA256_linuxarm64 "4598b350e5a43519dbb9f1c732e8b184333572da53244ff55cc063003c34c5e4")
-set(NUI_CEF_SHA256_macosarm64 "b7efb24bcce34b94e836a9f545005aea210e08abdf4ee1483ea03b8daf93f080")
-set(NUI_CEF_SHA256_macosx64 "ebcb691252c9ccde63488a913e2381bce4e275acbbb96ce4763b318b7f0b781a")
+set(NUI_CEF_SHA256_linux64 "c3000d1c405d083ecc8607908a1c211a1ea069c208a129de32d1fdf462381085")
+set(NUI_CEF_SHA256_linuxarm64 "db98ffce22dc76d5cadc4a5ca3df0b861a17515d597d05112c7966511352e405")
+set(NUI_CEF_SHA256_macosarm64 "45a375d112040bd5b1aa38df1dedb6152b5bc44fd5cf5ee5fca85a3050aa7647")
+set(NUI_CEF_SHA256_macosx64 "6f1e4bd48023e639dbdca3fa16beaffcefe2903fdace7cb45a1e5a0a7295acd8")
 
 # Oldest CEF API version the Nui sources compile against (see CEF_API_ADDED in the CEF headers).
 set(NUI_CEF_API_VERSION_MIN 14100)
