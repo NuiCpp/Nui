@@ -10,9 +10,15 @@
 
 #include <fmt/format.h>
 
-#include <string>
+#include <chrono>
 #include <cstdint>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <string>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 
 namespace Nui
 {
