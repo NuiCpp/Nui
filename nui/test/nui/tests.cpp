@@ -13,6 +13,7 @@
 #include "components/test_select.hpp"
 #include "test_delocalized.hpp"
 #include "test_synchronized.hpp"
+#include "test_base64.hpp"
 
 #include <gtest/gtest.h>
 
