@@ -11,10 +11,11 @@ namespace Nui
 {
     namespace Detail
     {
-        constexpr std::string_view base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        constexpr std::uint8_t notInBase64Alphabet = 0xFF;
+        inline constexpr std::string_view base64Alphabet =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        inline constexpr std::uint8_t notInBase64Alphabet = 0xFF;
 
-        constexpr std::array<std::uint8_t, 256> base64DecodeTable = []() {
+        inline constexpr std::array<std::uint8_t, 256> base64DecodeTable = []() {
             std::array<std::uint8_t, 256> table{};
             for (auto& entry : table)
                 entry = notInBase64Alphabet;
