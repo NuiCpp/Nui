@@ -170,6 +170,10 @@ namespace Nui
         bool countedOpen{false};
         bool terminated{false};
         bool destroyed{false};
+        /**
+         * @brief The close handler allowed a close. CEF asks CanClose again while the browser closes.
+         */
+        bool closeAllowed{false};
         std::string targetUrl{};
         std::optional<std::string> pendingNavigation{};
         WindowGeometry geometry{};
@@ -189,7 +193,8 @@ namespace Nui
         void addScript(std::string script);
         void closeFromUi();
         /**
-         * @brief Asks the close handler, true once terminate() or the destructor started the close. UI thread.
+         * @brief Asks the close handler, true once it allowed a close or terminate() or the destructor started one. UI
+         * thread.
          */
         bool allowsClose();
         void reportClosed();
@@ -622,11 +627,15 @@ namespace Nui
         std::function<bool()> handler;
         {
             std::scoped_lock lock{mutex};
-            if (terminated || destroyed)
+            if (terminated || destroyed || closeAllowed)
                 return true;
             handler = onCloseRequested;
         }
-        return !handler || handler();
+        if (handler && !handler())
+            return false;
+        std::scoped_lock lock{mutex};
+        closeAllowed = true;
+        return true;
     }
     //---------------------------------------------------------------------------------------------------------------------
     void Window::Implementation::withWindow(std::function<void(CefRefPtr<CefWindow> const&)> action)
