@@ -32,6 +32,7 @@
 #    endif
 #endif
 
+#include <algorithm>
 #include <random>
 #include <unordered_map>
 #include <fstream>
@@ -104,6 +105,7 @@ namespace Nui
 #        include <webview2_iids.h>
 #    endif
 #    include <wrl/event.h>
+#    include <commctrl.h>
 #    include "environment_options_from_window_options.ipp"
 constexpr static auto wakeUpMessage = WM_APP + 1;
 #endif
@@ -125,8 +127,28 @@ namespace Nui
         std::function<void(std::string_view)> onRpcError;
         std::function<void()> onRpcAliveMessage;
         bool isRunning{false};
+        std::mutex closeGuard;
+        std::function<bool()> onCloseRequested;
 
         virtual void registerSchemeHandlers(WindowOptions const& options) = 0;
+
+        /**
+         * @brief Connects the platform's close request of the window to allowsClose().
+         */
+        virtual void hookCloseRequests() = 0;
+
+        /**
+         * @brief Asks the close handler, on the thread of run().
+         */
+        bool allowsClose()
+        {
+            std::function<bool()> handler;
+            {
+                std::scoped_lock lock{closeGuard};
+                handler = onCloseRequested;
+            }
+            return !handler || handler();
+        }
 
         Implementation()
             : viewGuard{}
@@ -138,6 +160,8 @@ namespace Nui
             , height{0}
             , onRpcError{}
             , onRpcAliveMessage{}
+            , closeGuard{}
+            , onCloseRequested{}
         {}
         virtual ~Implementation()
         {
@@ -268,6 +292,7 @@ namespace Nui
         });
 
         impl_->registerSchemeHandlers(options);
+        impl_->hookCloseRequests();
 
         if (options.title)
             setTitle(*options.title);
@@ -502,6 +527,12 @@ namespace Nui
     {
         std::scoped_lock lock{impl_->viewGuard};
         impl_->view->terminate();
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    void Window::onCloseRequested(std::function<bool()> handler)
+    {
+        std::scoped_lock lock{impl_->closeGuard};
+        impl_->onCloseRequested = std::move(handler);
     }
     //---------------------------------------------------------------------------------------------------------------------
     void Window::setPosition(std::int32_t x, std::int32_t y, bool useFrameOrigin)

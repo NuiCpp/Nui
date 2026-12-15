@@ -411,6 +411,7 @@ namespace Nui
 
         void registerSchemeHandlers(WindowOptions const& options) override;
         void registerSchemeHandler(CustomScheme const& scheme);
+        void hookCloseRequests() override;
 
         /**
          * @brief The context of a custom scheme of this window, nullptr if the window has no scheme of that name.
@@ -526,9 +527,40 @@ namespace Nui
     // #####################################################################################################################
     Window::LinuxImplementation::~LinuxImplementation()
     {
+        // The view's destructor closes the window, which must not reach the close handler.
+        if (view)
+        {
+            if (auto nativeWindow = view->window(); nativeWindow.has_value())
+                g_signal_handlers_disconnect_by_data(nativeWindow.value(), static_cast<Window::Implementation*>(this));
+        }
         // The base still owns the view, so no other window can have its address yet.
         if (webView != nullptr)
             Nui::Impl::Linux::WindowRegistry::instance().remove(webView);
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    void Window::LinuxImplementation::hookCloseRequests()
+    {
+        auto nativeWindow = view->window();
+        if (!nativeWindow.has_value())
+            throw std::runtime_error("Could not get native window for the close request hook!");
+        // The view, and with it the window, is owned by the base implementation, the handler never outlives it.
+#if GTK_MAJOR_VERSION >= 4
+        g_signal_connect(
+            G_OBJECT(nativeWindow.value()),
+            "close-request",
+            G_CALLBACK(+[](GtkWindow*, gpointer implementation) -> gboolean {
+                return static_cast<Window::Implementation*>(implementation)->allowsClose() ? FALSE : TRUE;
+            }),
+            static_cast<Window::Implementation*>(this));
+#else
+        g_signal_connect(
+            G_OBJECT(nativeWindow.value()),
+            "delete-event",
+            G_CALLBACK(+[](GtkWidget*, GdkEvent*, gpointer implementation) -> gboolean {
+                return static_cast<Window::Implementation*>(implementation)->allowsClose() ? FALSE : TRUE;
+            }),
+            static_cast<Window::Implementation*>(this));
+#endif
     }
     //---------------------------------------------------------------------------------------------------------------------
     void Window::LinuxImplementation::registerSchemeHandlers(WindowOptions const& options)
