@@ -67,7 +67,8 @@ namespace Nui::Detail::Cef
         void windowClosed();
 
         /**
-         * @brief Closes every window, for the platform's quit (macOS terminate:).
+         * @brief Closes every window, for the platform's quit (macOS terminate:). Closes none if a window's close
+         * handler refuses.
          */
         void closeAllWindows();
 

@@ -944,6 +944,12 @@ namespace Nui::Detail::Cef
                     windows.push_back(std::move(window));
             }
         }
+        // A quit closes every window or none.
+        const auto allowed = std::ranges::all_of(windows, [](auto const& window) {
+            return !window->allowsClose || window->allowsClose();
+        });
+        if (!allowed)
+            return;
         for (auto const& window : windows)
         {
             if (window->requestClose)
