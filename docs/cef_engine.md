@@ -72,6 +72,8 @@ DevTools port when a window has `debug` enabled.
   at once, so modal `run()` loops do not work. `Nui::Engine::KeepAlive` keeps the loop running without windows, for
   example while only native (non browser) windows are open.
 - **`terminate()`** closes its window. The loop ends when it was the last one.
+- **`onCloseRequested`** is also asked by the macOS quit (Cmd+Q, Dock, logout), which closes every window or none.
+  Once a handler allowed a close, CEF's repeated close checks while the browser closes do not ask it again.
 - **`setHtml`** serves the page at `https://app.example/index.html` (the `windowsServeThroughAuthority` argument), the
   same origin as WebView2. The native WebKit engines show it as `about:blank`. Authorities are lowercased like every URL
   host, international names must be given in their punycode form (`xn--...`). A window serves only its current page: going back in history to the page of an earlier `setHtml` call shows
