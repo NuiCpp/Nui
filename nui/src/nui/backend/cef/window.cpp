@@ -6,6 +6,7 @@
 #ifdef __APPLE__
 #    include "mac/application_mac.hpp"
 #endif
+#include "../close_handler.hpp"
 #include "../load_file.hpp"
 #include "../mime_type.hpp"
 #include "../rpc_message.hpp"
@@ -642,7 +643,7 @@ namespace Nui
         Detail::Cef::GateEntry entry{shared->gate};
         if (!entry)
             return true;
-        return handler();
+        return Detail::callCloseHandler(handler);
     }
     //---------------------------------------------------------------------------------------------------------------------
     bool Window::Implementation::allowsClose()

@@ -8,6 +8,7 @@
 #include "load_file.hpp"
 #include "rpc_message.hpp"
 #include "mime_type.hpp"
+#include "close_handler.hpp"
 
 #include <webview/webview.h>
 #include <roar/mime_type.hpp>
@@ -147,7 +148,7 @@ namespace Nui
                 std::scoped_lock lock{closeGuard};
                 handler = onCloseRequested;
             }
-            return !handler || handler();
+            return !handler || Detail::callCloseHandler(handler);
         }
 
         Implementation()
