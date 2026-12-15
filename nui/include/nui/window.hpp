@@ -314,7 +314,7 @@ namespace Nui
 #endif
 
         /**
-         * @brief Close the window and exit run.
+         * @brief Close the window and exit run. Any thread, the call is handed to the thread of run().
          *
          * With the CEF engine run() returns once the last window has closed, other windows stay open.
          */
@@ -322,10 +322,16 @@ namespace Nui
 
 #ifdef NUI_BACKEND
         /**
-         * @brief Asks the handler before the user closes the window: the close button, Alt+F4, Cmd+W or Cmd+Q.
+         * @brief Asks the handler before the user closes the window: the close button, Alt+F4, Cmd+W, Cmd+Q, and on
+         * macOS the quit from the Dock or a logout.
+         *
+         * A macOS quit from the Dock or a logout, and Cmd+Q with the CEF engine, asks every window and closes all of
+         * them or none. Cmd+Q of the native macOS menu closes the key window. Not asked: terminate(), the window's
+         * destruction, shutdown or logout on Windows and Linux, a kill.
          *
          * Called on the thread of run(), the answer is needed right away. To decide later, return false and call
-         * terminate() once decided; terminate() does not ask the handler.
+         * terminate() once decided; terminate() does not ask the handler. The handler must not destroy its window,
+         * it returns true instead. Can be set from any thread.
          *
          * @param handler Returns true to let the window close, false to keep it open. An empty handler lets every
          * close through.
