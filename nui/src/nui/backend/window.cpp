@@ -526,6 +526,27 @@ namespace Nui
     void Window::terminate()
     {
         std::scoped_lock lock{impl_->viewGuard};
+#if defined(_WIN32)
+        const auto onLoopThread =
+            GetCurrentThreadId() == static_cast<WindowsImplementation const*>(impl_.get())->windowThreadId;
+#elif defined(__APPLE__)
+        const auto onLoopThread = pthread_main_np() != 0;
+#else
+        // WebKitGTK's terminate() dispatches itself.
+        constexpr bool onLoopThread = true;
+#endif
+        // WebView2 and AppKit stop the loop of the calling thread, another thread hands the call to the loop's thread.
+        if (!onLoopThread)
+        {
+            impl_->view->dispatch([weak = impl_->weak_from_this()]() {
+                const auto self = weak.lock();
+                if (!self)
+                    return;
+                std::scoped_lock lock{self->viewGuard};
+                self->view->terminate();
+            });
+            return;
+        }
         impl_->view->terminate();
     }
     //---------------------------------------------------------------------------------------------------------------------
