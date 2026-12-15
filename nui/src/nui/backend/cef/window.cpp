@@ -193,8 +193,13 @@ namespace Nui
         void addScript(std::string script);
         void closeFromUi();
         /**
-         * @brief Asks the close handler, true once it allowed a close or terminate() or the destructor started one. UI
+         * @brief Asks the close handler, true without asking once terminate() or the destructor started the close. UI
          * thread.
+         */
+        bool askCloseHandler();
+        /**
+         * @brief askCloseHandler() for CanClose, remembering an allowed close, which CEF asks about again while the
+         * browser closes. UI thread.
          */
         bool allowsClose();
         void reportClosed();
@@ -622,16 +627,32 @@ namespace Nui
             target->GetHost()->CloseBrowser(true);
     }
     //---------------------------------------------------------------------------------------------------------------------
-    bool Window::Implementation::allowsClose()
+    bool Window::Implementation::askCloseHandler()
     {
         std::function<bool()> handler;
         {
             std::scoped_lock lock{mutex};
-            if (terminated || destroyed || closeAllowed)
+            if (terminated || destroyed)
                 return true;
             handler = onCloseRequested;
         }
-        if (handler && !handler())
+        if (!handler)
+            return true;
+        // The destructor waits for the handler like for every other call into the window.
+        Detail::Cef::GateEntry entry{shared->gate};
+        if (!entry)
+            return true;
+        return handler();
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    bool Window::Implementation::allowsClose()
+    {
+        {
+            std::scoped_lock lock{mutex};
+            if (closeAllowed)
+                return true;
+        }
+        if (!askCloseHandler())
             return false;
         std::scoped_lock lock{mutex};
         closeAllowed = true;
@@ -719,9 +740,9 @@ namespace Nui
             if (const auto self = weak.lock())
                 self->closeFromUi();
         };
-        impl_->shared->allowsClose = [weak = std::weak_ptr<Implementation>{impl_}]() {
+        impl_->shared->askCloseHandler = [weak = std::weak_ptr<Implementation>{impl_}]() {
             const auto self = weak.lock();
-            return !self || self->allowsClose();
+            return !self || self->askCloseHandler();
         };
         impl_->countedOpen = true;
         engine.windowOpened([weak = std::weak_ptr<Implementation>{impl_}]() {
