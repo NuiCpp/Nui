@@ -138,8 +138,17 @@ namespace Nui
             , schemeHandlerToken{}
             , setHtmlWorkaroundToken{}
         {}
+        ~WindowsImplementation() override;
 
         void registerSchemeHandlers(WindowOptions const& options) override;
+        void hookCloseRequests() override;
+        static LRESULT CALLBACK closeRequestProcedure(
+            HWND window,
+            UINT message,
+            WPARAM wParam,
+            LPARAM lParam,
+            UINT_PTR subclassId,
+            DWORD_PTR implementation);
         HRESULT onSchemeRequest(
             std::vector<CustomScheme> const& schemes,
             ICoreWebView2*,
@@ -152,6 +161,45 @@ namespace Nui
         Microsoft::WRL::ComPtr<ICoreWebView2WebResourceResponse>
         makeResponse(CustomSchemeResponse const& responseData, HRESULT& result);
     };
+    //---------------------------------------------------------------------------------------------------------------------
+    Window::WindowsImplementation::~WindowsImplementation()
+    {
+        // The view's destructor replaces the window procedure, the subclass goes first.
+        if (view)
+        {
+            if (auto nativeWindow = view->window(); nativeWindow.has_value())
+                RemoveWindowSubclass(static_cast<HWND>(nativeWindow.value()), &closeRequestProcedure, 0);
+        }
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    void Window::WindowsImplementation::hookCloseRequests()
+    {
+        auto nativeWindow = view->window();
+        if (!nativeWindow.has_value())
+            throw std::runtime_error("Could not get native window for the close request hook!");
+        // The view, and with it the window, is owned by the base implementation, the subclass never outlives it.
+        if (!SetWindowSubclass(
+                static_cast<HWND>(nativeWindow.value()),
+                &closeRequestProcedure,
+                0,
+                reinterpret_cast<DWORD_PTR>(static_cast<Window::Implementation*>(this))))
+            throw std::runtime_error("Could not install the close request hook!");
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    LRESULT CALLBACK Window::WindowsImplementation::closeRequestProcedure(
+        HWND window,
+        UINT message,
+        WPARAM wParam,
+        LPARAM lParam,
+        UINT_PTR,
+        DWORD_PTR implementation)
+    {
+        if (message == WM_CLOSE && !reinterpret_cast<Window::Implementation*>(implementation)->allowsClose())
+            return 0;
+        if (message == WM_NCDESTROY)
+            RemoveWindowSubclass(window, &closeRequestProcedure, 0);
+        return DefSubclassProc(window, message, wParam, lParam);
+    }
     //---------------------------------------------------------------------------------------------------------------------
     void Window::WindowsImplementation::registerSchemeHandlers(WindowOptions const& options)
     {

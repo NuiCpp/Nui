@@ -59,7 +59,7 @@ endif()
 
 if (WIN32)
     target_include_directories(nui-backend PUBLIC "${CMAKE_BINARY_DIR}/libs/webview2/build/native/include")
-    target_link_libraries(nui-backend PUBLIC WebView2Loader.dll ole32 shell32 shlwapi user32)
+    target_link_libraries(nui-backend PUBLIC WebView2Loader.dll ole32 shell32 shlwapi user32 comctl32)
     target_sources(nui-backend
         PRIVATE
             screen_win.cpp
