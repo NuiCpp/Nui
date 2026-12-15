@@ -18,6 +18,8 @@ namespace Nui::Detail::Cef
         virtual ~BrowserEvents() = default;
         virtual void onAfterCreated(CefRefPtr<CefBrowser> browser) = 0;
         virtual void onBeforeClose(CefRefPtr<CefBrowser> browser) = 0;
+        /// The window's close handler allows the browser to close.
+        virtual bool allowsClose() = 0;
         virtual void onPost(std::string_view message) = 0;
         /// A new renderer process of the browser asks for the current init scripts and app hosts.
         virtual void onStateRequest() = 0;

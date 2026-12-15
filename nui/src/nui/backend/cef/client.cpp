@@ -400,10 +400,15 @@ namespace Nui::Detail::Cef
         events_->onAfterCreated(browser);
     }
     //---------------------------------------------------------------------------------------------------------------------
-    bool Client::DoClose(CefRefPtr<CefBrowser>)
+    bool Client::DoClose(CefRefPtr<CefBrowser> browser)
     {
-        // Let the browser view close the window, OnBeforeClose follows.
-        return false;
+        // Closes starting at the page, like CDP's Page.close or window.close(), are asked here. A refusal in CanClose
+        // comes after CEF accepted the close, which then ignores a later CloseBrowser. A refusal here keeps the close
+        // from being accepted.
+        // Other browsers, and an allowed close, let the browser view close the window. OnBeforeClose follows.
+        if (!events_ || !isOwnBrowser(browser))
+            return false;
+        return !events_->allowsClose();
     }
     //---------------------------------------------------------------------------------------------------------------------
     void Client::OnBeforeClose(CefRefPtr<CefBrowser> browser)
