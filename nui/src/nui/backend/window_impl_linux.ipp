@@ -414,6 +414,16 @@ namespace Nui
         void hookCloseRequests() override;
 
         /**
+         * @brief Data of the close request signal handler.
+         */
+        std::weak_ptr<Window::Implementation> closeRequestTarget;
+        /**
+         * @brief Whether the window stays open, kept alive for the emission since a handler may drop the last owner of
+         * its window.
+         */
+        static gboolean keepsOpen(gpointer target);
+
+        /**
          * @brief The context of a custom scheme of this window, nullptr if the window has no scheme of that name.
          */
         Nui::Impl::Linux::SchemeContext* schemeContextOf(std::string const& scheme);
@@ -531,11 +541,19 @@ namespace Nui
         if (view)
         {
             if (auto nativeWindow = view->window(); nativeWindow.has_value())
-                g_signal_handlers_disconnect_by_data(nativeWindow.value(), static_cast<Window::Implementation*>(this));
+                g_signal_handlers_disconnect_by_data(nativeWindow.value(), &closeRequestTarget);
         }
         // The base still owns the view, so no other window can have its address yet.
         if (webView != nullptr)
             Nui::Impl::Linux::WindowRegistry::instance().remove(webView);
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    gboolean Window::LinuxImplementation::keepsOpen(gpointer target)
+    {
+        const auto implementation = static_cast<std::weak_ptr<Window::Implementation> const*>(target)->lock();
+        if (!implementation || implementation->allowsClose())
+            return FALSE;
+        return TRUE;
     }
     //---------------------------------------------------------------------------------------------------------------------
     void Window::LinuxImplementation::hookCloseRequests()
@@ -544,22 +562,23 @@ namespace Nui
         if (!nativeWindow.has_value())
             throw std::runtime_error("Could not get native window for the close request hook!");
         // The view, and with it the window, is owned by the base implementation, the handler never outlives it.
+        closeRequestTarget = weak_from_this();
 #if GTK_MAJOR_VERSION >= 4
         g_signal_connect(
             G_OBJECT(nativeWindow.value()),
             "close-request",
-            G_CALLBACK(+[](GtkWindow*, gpointer implementation) -> gboolean {
-                return static_cast<Window::Implementation*>(implementation)->allowsClose() ? FALSE : TRUE;
+            G_CALLBACK(+[](GtkWindow*, gpointer target) -> gboolean {
+                return keepsOpen(target);
             }),
-            static_cast<Window::Implementation*>(this));
+            &closeRequestTarget);
 #else
         g_signal_connect(
             G_OBJECT(nativeWindow.value()),
             "delete-event",
-            G_CALLBACK(+[](GtkWidget*, GdkEvent*, gpointer implementation) -> gboolean {
-                return static_cast<Window::Implementation*>(implementation)->allowsClose() ? FALSE : TRUE;
+            G_CALLBACK(+[](GtkWidget*, GdkEvent*, gpointer target) -> gboolean {
+                return keepsOpen(target);
             }),
-            static_cast<Window::Implementation*>(this));
+            &closeRequestTarget);
 #endif
     }
     //---------------------------------------------------------------------------------------------------------------------
