@@ -32,5 +32,10 @@ namespace Nui::Detail::Cef
 
         /// Closes the window, set by the window. Called on the UI thread.
         std::function<void()> requestClose{};
+
+        /**
+         * @brief Asks the window's close handler, set by the window. Called on the UI thread.
+         */
+        std::function<bool()> allowsClose{};
     };
 }

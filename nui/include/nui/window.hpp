@@ -320,6 +320,19 @@ namespace Nui
          */
         void terminate();
 
+#ifdef NUI_BACKEND
+        /**
+         * @brief Asks the handler before the user closes the window: the close button, Alt+F4, Cmd+W or Cmd+Q.
+         *
+         * Called on the thread of run(), the answer is needed right away. To decide later, return false and call
+         * terminate() once decided; terminate() does not ask the handler.
+         *
+         * @param handler Returns true to let the window close, false to keep it open. An empty handler lets every
+         * close through.
+         */
+        void onCloseRequested(std::function<bool()> handler);
+#endif
+
 #ifndef APPLE
         /**
          * @brief Open the dev tools.

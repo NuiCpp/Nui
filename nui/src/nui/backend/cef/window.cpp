@@ -161,6 +161,7 @@ namespace Nui
         std::unordered_map<std::string, Detail::RpcCallback> callbacks{};
         std::function<void(std::string_view)> onRpcError{};
         std::function<void()> onRpcAliveMessage{};
+        std::function<bool()> onCloseRequested{};
         std::vector<std::string> initScripts{};
         std::vector<std::string> appSchemes{};
         std::vector<CefRefPtr<CefProcessMessage>> outgoing{};
@@ -187,6 +188,10 @@ namespace Nui
         void flush();
         void addScript(std::string script);
         void closeFromUi();
+        /**
+         * @brief Asks the close handler, true once terminate() or the destructor started the close. UI thread.
+         */
+        bool allowsClose();
         void reportClosed();
         void withWindow(std::function<void(CefRefPtr<CefWindow> const&)> action);
 
@@ -261,6 +266,8 @@ namespace Nui
 
             bool CanClose(CefRefPtr<CefWindow>) override
             {
+                if (const auto window = window_.lock(); window && !window->allowsClose())
+                    return false;
                 if (!browserView_)
                     return true;
                 const auto browser = browserView_->GetBrowser();
@@ -610,6 +617,18 @@ namespace Nui
             target->GetHost()->CloseBrowser(true);
     }
     //---------------------------------------------------------------------------------------------------------------------
+    bool Window::Implementation::allowsClose()
+    {
+        std::function<bool()> handler;
+        {
+            std::scoped_lock lock{mutex};
+            if (terminated || destroyed)
+                return true;
+            handler = onCloseRequested;
+        }
+        return !handler || handler();
+    }
+    //---------------------------------------------------------------------------------------------------------------------
     void Window::Implementation::withWindow(std::function<void(CefRefPtr<CefWindow> const&)> action)
     {
         Detail::Cef::EngineState::instance().postToUi([weak = weak_from_this(), action = std::move(action)]() {
@@ -690,6 +709,10 @@ namespace Nui
         impl_->shared->requestClose = [weak = std::weak_ptr<Implementation>{impl_}]() {
             if (const auto self = weak.lock())
                 self->closeFromUi();
+        };
+        impl_->shared->allowsClose = [weak = std::weak_ptr<Implementation>{impl_}]() {
+            const auto self = weak.lock();
+            return !self || self->allowsClose();
         };
         impl_->countedOpen = true;
         engine.windowOpened([weak = std::weak_ptr<Implementation>{impl_}]() {
@@ -917,6 +940,12 @@ namespace Nui
             if (const auto self = weak.lock())
                 self->closeFromUi();
         });
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    void Window::onCloseRequested(std::function<bool()> handler)
+    {
+        std::scoped_lock lock{impl_->mutex};
+        impl_->onCloseRequested = std::move(handler);
     }
     //---------------------------------------------------------------------------------------------------------------------
     void Window::bind(std::string const& name, std::function<void(nlohmann::json const&)> const& callback)
