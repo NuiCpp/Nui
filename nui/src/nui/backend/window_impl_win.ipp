@@ -148,7 +148,12 @@ namespace Nui
             WPARAM wParam,
             LPARAM lParam,
             UINT_PTR subclassId,
-            DWORD_PTR implementation);
+            DWORD_PTR target);
+
+        /**
+         * @brief Reference data of the close request subclass.
+         */
+        std::weak_ptr<Window::Implementation> closeRequestTarget;
         HRESULT onSchemeRequest(
             std::vector<CustomScheme> const& schemes,
             ICoreWebView2*,
@@ -178,11 +183,12 @@ namespace Nui
         if (!nativeWindow.has_value())
             throw std::runtime_error("Could not get native window for the close request hook!");
         // The view, and with it the window, is owned by the base implementation, the subclass never outlives it.
+        closeRequestTarget = weak_from_this();
         if (!SetWindowSubclass(
                 static_cast<HWND>(nativeWindow.value()),
                 &closeRequestProcedure,
                 0,
-                reinterpret_cast<DWORD_PTR>(static_cast<Window::Implementation*>(this))))
+                reinterpret_cast<DWORD_PTR>(&closeRequestTarget)))
             throw std::runtime_error("Could not install the close request hook!");
     }
     //---------------------------------------------------------------------------------------------------------------------
@@ -192,10 +198,16 @@ namespace Nui
         WPARAM wParam,
         LPARAM lParam,
         UINT_PTR,
-        DWORD_PTR implementation)
+        DWORD_PTR target)
     {
-        if (message == WM_CLOSE && !reinterpret_cast<Window::Implementation*>(implementation)->allowsClose())
-            return 0;
+        if (message == WM_CLOSE)
+        {
+            // Kept alive until the close is forwarded, a handler may drop the last owner of its window.
+            const auto implementation = reinterpret_cast<std::weak_ptr<Window::Implementation> const*>(target)->lock();
+            if (implementation && !implementation->allowsClose())
+                return 0;
+            return DefSubclassProc(window, message, wParam, lParam);
+        }
         if (message == WM_NCDESTROY)
             RemoveWindowSubclass(window, &closeRequestProcedure, 0);
         return DefSubclassProc(window, message, wParam, lParam);
