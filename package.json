@@ -1,0 +1,11 @@
+{
+    "name": "nui-examples",
+    "version": "1.0.0",
+    "description": "Package of the examples built inside the Nui repository, parcel-adapter fills in the rest",
+    "devDependencies": {
+        "parcel": "^2.13.0"
+    },
+    "overrides": {
+        "@lezer/lr": "1.4.13"
+    }
+}
