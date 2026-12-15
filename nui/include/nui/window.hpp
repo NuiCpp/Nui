@@ -325,10 +325,11 @@ namespace Nui
          * @brief Asks the handler before the user closes the window: the close button, Alt+F4, Cmd+Q, and on macOS
          * the quit from the Dock or a logout.
          *
-         * A macOS quit from the Dock or a logout, and Cmd+Q with the CEF engine, asks every window and closes all of
-         * them or none. On the native macOS engine an allowed quit from the Dock or a logout ends the process, run()
-         * does not return. Cmd+Q of the native macOS menu closes the key window. Not asked: terminate(), the window's
-         * destruction, shutdown or logout on Windows and Linux, a kill.
+         * With the CEF engine a close the page starts (window.close(), the DevTools Page.close) asks too, after the
+         * page's beforeunload and pagehide ran. A macOS quit from the Dock or a logout, and Cmd+Q with the CEF engine,
+         * asks every window and closes all of them or none. On the native macOS engine an allowed quit from the Dock or
+         * a logout ends the process, run() does not return. Cmd+Q of the native macOS menu closes the key window. Not
+         * asked: terminate(), the window's destruction, shutdown or logout on Windows and Linux, a kill.
          *
          * Called on the thread of run(), the answer is needed right away. To decide later, return false and call
          * terminate() once decided; terminate() does not ask the handler. The handler must not destroy its window,

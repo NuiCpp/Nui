@@ -172,7 +172,8 @@ namespace Nui
         bool terminated{false};
         bool destroyed{false};
         /**
-         * @brief The close handler allowed a close. CEF asks CanClose again while the browser closes.
+         * @brief The close handler allowed a close. CanClose and DoClose come again while the browser closes, and stay
+         * allowed for the rest of the window's life.
          */
         bool closeAllowed{false};
         std::string targetUrl{};
@@ -199,10 +200,10 @@ namespace Nui
          */
         bool askCloseHandler();
         /**
-         * @brief askCloseHandler() for CanClose, remembering an allowed close, which CEF asks about again while the
-         * browser closes. UI thread.
+         * @brief askCloseHandler() for CanClose and DoClose, remembering an allowed close, which CEF asks about again
+         * while the browser closes. True when the handler refused but called terminate(). UI thread.
          */
-        bool allowsClose();
+        bool allowsClose() override;
         void reportClosed();
         void withWindow(std::function<void(CefRefPtr<CefWindow> const&)> action);
 
@@ -653,9 +654,11 @@ namespace Nui
             if (closeAllowed)
                 return true;
         }
-        if (!askCloseHandler())
-            return false;
+        const auto allowed = askCloseHandler();
         std::scoped_lock lock{mutex};
+        // A refusal would make CEF reset the forced close of a terminate() inside the handler.
+        if (!allowed && !terminated && !destroyed)
+            return false;
         closeAllowed = true;
         return true;
     }
