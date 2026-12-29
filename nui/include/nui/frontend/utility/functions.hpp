@@ -94,6 +94,28 @@ namespace Nui
 
     JS_BIND_FUNCTION_TYPES();
 
+    namespace detail
+    {
+        /**
+         * @brief Deletes the functor once JS no longer uses the function that calls it. Embind does this by itself only
+         * for smart pointers, and reports each of them as a leak when assertions are enabled.
+         */
+        inline void deleteFunctorWith(emscripten::val const& function, emscripten::val const& functor)
+        {
+            static const auto registry = []() {
+                const auto registryClass = emscripten::val::global("FinalizationRegistry");
+                if (registryClass.isUndefined())
+                    return registryClass;
+                const auto deleter = emscripten::val(std::function<void(emscripten::val)>{[](emscripten::val unused) {
+                    unused.call<void>("delete");
+                }});
+                return registryClass.new_(deleter["opcall"].call<emscripten::val>("bind", deleter));
+            }();
+            if (!registry.isUndefined())
+                registry.call<void>("register", function, functor);
+        }
+    }
+
     template <class F, class... Args>
     emscripten::val bind(F&& f, Args&&... args)
     {
@@ -106,11 +128,11 @@ namespace Nui
             typename functor_t<std::is_same<result_type, void>::value, detail::placeholders_count<Args...>::value>::
                 type;
 
-        callback_t functor = bind_result;
+        const auto functor = emscripten::val(callback_t{std::move(bind_result)});
 
         // We ensure the correct object will always be bound to the this of the function
-        auto functor_adapter =
-            emscripten::val(functor)["opcall"].call<emscripten::val>("bind", emscripten::val(functor));
+        auto functor_adapter = functor["opcall"].call<emscripten::val>("bind", functor);
+        detail::deleteFunctorWith(functor_adapter, functor);
         return functor_adapter;
     }
 
