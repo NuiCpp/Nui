@@ -593,4 +593,25 @@ namespace Nui::Tests
 
         EXPECT_EQ(std::distance(registry.rawBegin(), registry.rawEnd()), idCount);
     }
+
+    TEST_F(TestSelectablesRegistry, ErasingSelectedItemDoesNotCountItTwice)
+    {
+        const auto selected = registry.append(BasicItem{"selected"});
+        registry.append(BasicItem{"other"});
+        registry.select(selected);
+        EXPECT_EQ(registry.size(), 1);
+
+        registry.erase(selected);
+        EXPECT_EQ(registry.size(), 1);
+    }
+
+    TEST_F(TestSelectablesRegistry, PoppingSelectedItemDoesNotCountItTwice)
+    {
+        const auto selected = registry.append(BasicItem{"selected"});
+        registry.append(BasicItem{"other"});
+        registry.select(selected);
+
+        EXPECT_FALSE(registry.pop(selected).has_value());
+        EXPECT_EQ(registry.size(), 1);
+    }
 }

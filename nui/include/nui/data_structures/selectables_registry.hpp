@@ -315,8 +315,12 @@ namespace Nui
             if (p == std::end(items_))
                 return end();
 
-            p->item.reset();
-            --itemCount_;
+            // Selected items are already taken out of the count.
+            if (p->item)
+            {
+                p->item.reset();
+                --itemCount_;
+            }
 
             auto result = condense();
             return {result, items_.begin(), items_.end()};
@@ -331,7 +335,7 @@ namespace Nui
         std::optional<T> pop(IdType id)
         {
             const auto p = findItem(id);
-            if (p == std::end(items_))
+            if (p == std::end(items_) || !p->item)
                 return std::nullopt;
 
             const auto result = std::move(p->item);
