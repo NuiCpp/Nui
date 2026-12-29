@@ -26,5 +26,5 @@ namespace Nui
     concept PlusAssignable = requires(T t, U u) { t += u; };
 
     template <typename T, typename U>
-    concept MinusAssignable = requires(T t, U u) { t += u; };
+    concept MinusAssignable = requires(T t, U u) { t -= u; };
 }
