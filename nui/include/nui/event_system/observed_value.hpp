@@ -328,6 +328,7 @@ namespace Nui
         ModifiableObserved<T, Tags>& operator+=(U const& rhs)
         {
             this->contained_ += rhs;
+            update();
             return *this;
         }
         template <typename T = ContainedT, typename U>
@@ -335,6 +336,7 @@ namespace Nui
         ModifiableObserved<T, Tags>& operator-=(U const& rhs)
         {
             this->contained_ -= rhs;
+            update();
             return *this;
         }
 
@@ -1431,6 +1433,19 @@ namespace Nui
         Observed<std::basic_string<Parameters...>, Tags>& operator=(std::basic_string<Parameters...>&& contained)
         {
             ObservedContainer<std::basic_string<Parameters...>, Tags>::operator=(std::move(contained));
+            return *this;
+        }
+
+        /// Appends, so that ranges only render the added characters.
+        template <typename U>
+        requires PlusAssignable<std::basic_string<Parameters...>, U>
+        Observed<std::basic_string<Parameters...>, Tags>& operator+=(U const& rhs)
+        {
+            this->insertNotify();
+            const auto sizeBefore = this->contained_.size();
+            this->contained_ += rhs;
+            if (this->contained_.size() != sizeBefore)
+                this->insertRangeChecked(sizeBefore, this->contained_.size() - 1, RangeOperationType::Insert);
             return *this;
         }
 
