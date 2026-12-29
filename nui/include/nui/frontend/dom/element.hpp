@@ -81,6 +81,8 @@ namespace Nui::Dom
         ~Element() override
         {
             clearChildren();
+            if (unsetup_)
+                unsetup_();
             destroy_(element_);
         }
 

@@ -552,4 +552,32 @@ namespace Nui::Tests
         EXPECT_EQ(generated, 0);
         EXPECT_EQ(calls, 0);
     }
+
+    TEST_F(TestEvents, AttributeEventsAreRemovedWithTheirElement)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        const auto token = std::make_shared<int>();
+        Observed<std::string> neverChanges{"value"};
+        Observed<Rows> rows{makeRows(3)};
+        render(body{}(range(rows), [&](long long, auto const&) -> Nui::ElementRenderer {
+            return div{class_ = observe(neverChanges).generate([token](std::string const& value) {
+                return value;
+            })}();
+        }));
+        const auto usesWithRows = token.use_count();
+
+        rows.clear();
+        globalEventContext.executeActiveEventsImmediately();
+        const auto usesWithoutRows = token.use_count();
+        EXPECT_LT(usesWithoutRows, usesWithRows);
+
+        rows = makeRows(3);
+        globalEventContext.executeActiveEventsImmediately();
+        rows.clear();
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(token.use_count(), usesWithoutRows);
+    }
 }
