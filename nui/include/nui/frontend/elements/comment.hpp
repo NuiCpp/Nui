@@ -13,7 +13,7 @@ namespace Nui::Elements
         comment(comment const&) = default;
         comment(comment&&) = default;
         comment(std::string_view content)
-            : HtmlElement{"", &CommentElementBridge, Attribute{content, {}, {}}}
+            : HtmlElement{"", &CommentElementBridge, Attribute{content, {}}}
         {}
         comment(Nui::Observed<std::string>& obs)
             : HtmlElement{
@@ -21,26 +21,24 @@ namespace Nui::Elements
                   &CommentElementBridge,
                   Attribute{
                       obs.value(),
-                      [&obs](std::weak_ptr<Dom::ChildlessElement>&& element) {
-                          const auto eventId = globalEventContext.registerEvent(
+                      [&obs](std::weak_ptr<Dom::ChildlessElement>&& element) -> std::function<void()> {
+                          const auto eventId = obs.eventContext().registerEvent(
                               Event{
-                                  [element, &obs](auto eventId) {
+                                  [element, &obs](auto) {
                                       if (auto shared = element.lock(); shared)
                                       {
                                           shared->setNodeValue(obs.value());
                                           return true;
                                       }
-                                      obs.detachEvent(eventId);
                                       return false;
                                   },
                                   [element]() {
                                       return !element.expired();
                                   }});
                           obs.attachEvent(eventId);
-                          return eventId;
-                      },
-                      [&obs](EventContext::EventIdType const& id) {
-                          obs.detachEvent(id);
+                          return [context = obs.eventContext(), eventId]() mutable {
+                              context.removeEvent(eventId);
+                          };
                       },
                   },
               }

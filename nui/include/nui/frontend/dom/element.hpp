@@ -210,17 +210,8 @@ namespace Nui::Dom
                 if (attribute.isRegular())
                     attribute.setOn(*this);
 
-                auto clear = attribute.getEventClear();
-                if (clear)
-                {
-                    const auto id = attribute.createEvent(weak_from_base<Element>());
-                    if (id != EventContext::invalidEventId)
-                    {
-                        eventClearers.push_back([clear = std::move(clear), id]() {
-                            clear(id);
-                        });
-                    }
-                }
+                if (auto clear = attribute.createEvent(weak_from_base<Element>()); clear)
+                    eventClearers.push_back(std::move(clear));
             }
             if (!eventClearers.empty())
             {
@@ -248,17 +239,8 @@ namespace Nui::Dom
                         if (attribute.isRegular())
                             attribute.setOn(*this);
 
-                        auto clear = attribute.getEventClear();
-                        if (clear)
-                        {
-                            const auto id = attribute.createEvent(weak_from_base<Element>());
-                            if (id != EventContext::invalidEventId)
-                            {
-                                eventClearers.push_back([clear = std::move(clear), id]() {
-                                    clear(id);
-                                });
-                            }
-                        }
+                        if (auto clear = attribute.createEvent(weak_from_base<Element>()); clear)
+                            eventClearers.push_back(std::move(clear));
                     }
                     if (!eventClearers.empty())
                     {

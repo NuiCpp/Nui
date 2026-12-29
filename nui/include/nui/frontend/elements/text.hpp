@@ -15,7 +15,7 @@ namespace Nui::Elements
         text(text const&) = default;
         text(text&&) = default;
         text(std::string_view content)
-            : HtmlElement{"", &TextElementBridge, Attribute{content, {}, {}}}
+            : HtmlElement{"", &TextElementBridge, Attribute{content, {}}}
         {}
         text(Nui::Observed<std::string>& obs)
             : HtmlElement{

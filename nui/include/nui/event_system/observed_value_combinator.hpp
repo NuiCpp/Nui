@@ -7,6 +7,7 @@
 #include <nui/concepts.hpp>
 #include <traits/functions.hpp>
 
+#include <concepts>
 #include <tuple>
 
 namespace Nui
@@ -54,17 +55,35 @@ namespace Nui
                 });
         }
 
-        constexpr void detachEvent(auto eventId) const
+        /**
+         * @brief Attaches an event to all observed values. An event id is only valid in its own context, so the
+         * function is applied to the event context of the observed values, and again whenever a value uses another
+         * context than the one before it.
+         *
+         * @param registerEvent Registers an event in the given event context and returns its id.
+         */
+        void attachEventInEachContext(std::invocable<EventContext&> auto&& registerEvent) const
         {
+            EventContext const* lastContext = nullptr;
+            auto eventId = EventContext::invalidEventId;
+            const auto attach = [&](auto const& observed) {
+                auto& context = observed.eventContext();
+                if (&context != lastContext)
+                {
+                    eventId = registerEvent(context);
+                    lastContext = &context;
+                }
+                observed.attachEvent(eventId);
+            };
             tupleForEach(
                 observedValues_,
                 Nui::overloaded{
-                    [eventId](IsObserved auto const& observed) {
-                        observed.detachEvent(eventId);
+                    [&attach](IsObserved auto const& observed) {
+                        attach(observed);
                     },
-                    [eventId](IsWeakObserved auto const& observed) {
+                    [&attach](IsWeakObserved auto const& observed) {
                         if (auto shared = observed.lock(); shared)
-                            shared->detachEvent(eventId);
+                            attach(*shared);
                     },
                 });
         }

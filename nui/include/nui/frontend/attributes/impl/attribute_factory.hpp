@@ -20,37 +20,44 @@ namespace Nui::Attributes
     namespace Detail
     {
         /**
-         * @brief The basic change event handler for attribute/properties on dom elements. It registers an event on the
-         * observed value that will call the provided onLock function when the value changes. The onLock function should
-         * return true if the event should continue to be listened to, or false if it should be detached. The event will
-         * also be detached if the element is destroyed.
+         * @brief Registers an event that calls the provided onLock function with the element. The onLock function
+         * should return true if the event should continue to be listened to, or false if it should be detached. The
+         * event will also be detached if the element is destroyed.
          *
          * @tparam ElementT The type of the element that the attribute is applied to.
-         * @tparam T The type of the observed value. This has to outlive the element.
+         * @param context The event context of the observed value that triggers the event, which still has to be
+         * attached to it.
          * @param element A weak pointer to the element that the attribute is applied to.
-         * @param obs The observed value that triggers the event when it changes.
-         * @param onLock A function that is called when the observed value changes. It should return true if the event
-         * should continue to be listened to, or false if it should be detached.
+         * @param onLock A function that is called when the observed value changes.
          * @return EventContext::EventIdType The ID of the registered event.
          */
-        template <typename ElementT, typename T>
-        EventContext::EventIdType changeEventHandler(std::weak_ptr<ElementT> element, T const& obs, auto onLock)
+        template <typename ElementT>
+        EventContext::EventIdType
+        registerChangeEvent(EventContext& context, std::weak_ptr<ElementT> element, auto onLock)
         {
-            const auto eventId = globalEventContext.registerEvent(
+            return context.registerEvent(
                 Event{
-                    [element, obs, onLock = std::move(onLock)](auto eventId) {
+                    [element, onLock = std::move(onLock)](auto) {
                         if (auto shared = element.lock(); shared)
                             return onLock(*shared);
 
-                        obs.detachEvent(eventId);
                         return false;
                     },
                     [element]() {
                         return !element.expired();
                     },
                 });
-            obs.attachEvent(eventId);
-            return eventId;
+        }
+
+        /**
+         * @brief Makes the function that removes the event of an attribute. It does not touch the observed value, which
+         * can be destroyed before the element. The observed value drops the id when it changes the next time.
+         */
+        inline std::function<void()> makeEventRemover(EventContext const& context, EventContext::EventIdType eventId)
+        {
+            return [context = context, eventId]() mutable {
+                context.removeEvent(eventId);
+            };
         }
 
         /**
@@ -174,12 +181,13 @@ namespace Nui::Attributes
                     if (auto shared = weak.lock(); shared)
                         Policy::set(element, name, shared->value());
                 },
-                [name = name(), weak = std::weak_ptr{shared}](std::weak_ptr<Dom::ChildlessElement> const& element) {
+                [name = name(), weak = std::weak_ptr{shared}](
+                    std::weak_ptr<Dom::ChildlessElement> const& element) -> std::function<void()> {
                     auto shared = weak.lock();
                     if (!shared)
-                        return EventContext::invalidEventId;
+                        return {};
 
-                    const auto eventId = globalEventContext.registerEvent(
+                    const auto eventId = shared->eventContext().registerEvent(
                         Event{
                             [name, element, obsWeak = std::weak_ptr{shared}](auto eventId) {
                                 auto obsShared = obsWeak.lock();
@@ -200,11 +208,7 @@ namespace Nui::Attributes
                             },
                         });
                     shared->attachEvent(eventId);
-                    return eventId;
-                },
-                [weak = std::weak_ptr{shared}](EventContext::EventIdType id) {
-                    if (auto shared = weak.lock(); shared)
-                        shared->detachEvent(id);
+                    return Detail::makeEventRemover(shared->eventContext(), eventId);
                 },
             };
         }
@@ -231,16 +235,15 @@ namespace Nui::Attributes
                     Policy::set(element, name, val.value());
                 },
                 [name = name(), &val](std::weak_ptr<Dom::ChildlessElement>&& element) {
-                    return Detail::changeEventHandler(
+                    const auto eventId = Detail::registerChangeEvent(
+                        val.eventContext(),
                         element,
-                        ::Nui::Detail::CopyableObservedWrap{val},
                         [name = name, obs = ::Nui::Detail::CopyableObservedWrap{val}](Dom::ChildlessElement& element) {
                             Policy::set(element, name, obs.value());
                             return true;
                         });
-                },
-                [&val](EventContext::EventIdType id) {
-                    val.detachEvent(id);
+                    val.attachEvent(eventId);
+                    return Detail::makeEventRemover(val.eventContext(), eventId);
                 },
             };
         }
@@ -262,14 +265,27 @@ namespace Nui::Attributes
                     Policy::set(element, name, combinator.value());
                 },
                 [name = name(), combinator](std::weak_ptr<Dom::ChildlessElement>&& element) {
-                    return Detail::changeEventHandler(
-                        element, combinator, [name = name, combinator](Dom::ChildlessElement& element) {
-                            Policy::set(element, name, combinator.value());
-                            return true;
-                        });
-                },
-                [combinator](EventContext::EventIdType id) {
-                    combinator.detachEvent(id);
+                    std::function<void()> removeEvents;
+                    combinator.attachEventInEachContext([&](EventContext& context) {
+                        const auto eventId = Detail::registerChangeEvent(
+                            context, element, [name = name, combinator](Dom::ChildlessElement& element) {
+                                Policy::set(element, name, combinator.value());
+                                return true;
+                            });
+
+                        auto removeEvent = Detail::makeEventRemover(context, eventId);
+                        if (!removeEvents)
+                            removeEvents = std::move(removeEvent);
+                        else
+                        {
+                            removeEvents = [first = std::move(removeEvents), second = std::move(removeEvent)]() {
+                                first();
+                                second();
+                            };
+                        }
+                        return eventId;
+                    });
+                    return removeEvents;
                 },
             };
         }
