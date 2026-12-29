@@ -702,4 +702,23 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
         EXPECT_EQ(token.use_count(), 1);
     }
+
+    TEST_F(TestEvents, RangeEventsAreRemovedWithTheirElement)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+
+        const auto token = std::make_shared<int>();
+        Observed<std::vector<int>> neverChanges{{1, 2}};
+        Observed<Rows> rows{makeRows(3)};
+        render(body{}(range(rows), [&](long long, auto const&) -> Nui::ElementRenderer {
+            return div{}(range(neverChanges), [token](long long, int) -> Nui::ElementRenderer {
+                return div{}();
+            });
+        }));
+
+        rows.clear();
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(token.use_count(), 1);
+    }
 }
