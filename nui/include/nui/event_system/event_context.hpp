@@ -57,6 +57,10 @@ namespace Nui
         {
             impl_->eventRegistry().removeEvent(id);
         }
+        bool hasEvent(EventIdType id) const
+        {
+            return impl_->eventRegistry().hasEvent(id);
+        }
         auto activateEvent(EventIdType id)
         {
             return impl_->eventRegistry().activateEvent(id);

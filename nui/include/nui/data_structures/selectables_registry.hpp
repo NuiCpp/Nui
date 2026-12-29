@@ -507,6 +507,15 @@ namespace Nui
         }
 
         /**
+         * @brief Returns whether the id is known, also true for selected items and for erased ones that still have a
+         * slot.
+         */
+        bool contains(IdType id) const
+        {
+            return findItem(id) != std::end(items_);
+        }
+
+        /**
          * @brief Returns item by id.
          *
          * @param id Id of the item to get.

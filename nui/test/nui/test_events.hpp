@@ -721,4 +721,59 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
         EXPECT_EQ(token.use_count(), 1);
     }
+
+    TEST_F(TestEvents, ObservedForgetsEventsOfRemovedElements)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        constexpr std::size_t rowCount = 20;
+
+        Observed<std::string> attribute{"value"};
+        Observed<std::string> text{"value"};
+        Observed<Rows> rows{};
+        render(body{}(range(rows), [&](long long, auto const&) -> Nui::ElementRenderer {
+            return div{class_ = attribute}(text);
+        }));
+
+        for (int i = 0; i != 50; ++i)
+        {
+            rows = makeRows(rowCount);
+            globalEventContext.executeActiveEventsImmediately();
+            rows.clear();
+            globalEventContext.executeActiveEventsImmediately();
+        }
+        EXPECT_LE(attribute.attachedEventCount(), rowCount * 8);
+        EXPECT_LE(text.attachedOneshotEventCount(), rowCount * 8);
+
+        // The ones that are still there must not be dropped:
+        rows = makeRows(rowCount);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_GE(attribute.attachedEventCount(), rowCount);
+        EXPECT_GE(text.attachedOneshotEventCount(), rowCount);
+    }
+
+    TEST_F(TestEvents, ObservedKeepsLivingEventsWhenItForgetsRemovedOnes)
+    {
+        EventContext context;
+        Observed<int> observed{context, 0};
+        int calls = 0;
+        const auto count = [&calls](int) {
+            ++calls;
+        };
+        listen(observed, count);
+        listen(observed, count);
+
+        // Active events have to be kept too.
+        observed = 1;
+        for (int i = 0; i != 100; ++i)
+            context.removeEvent(listen(observed, count));
+        context.executeActiveEventsImmediately();
+        EXPECT_EQ(calls, 2);
+
+        observed = 2;
+        context.executeActiveEventsImmediately();
+        EXPECT_EQ(calls, 4);
+    }
 }
