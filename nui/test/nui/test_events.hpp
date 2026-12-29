@@ -618,4 +618,88 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
         EXPECT_EQ(parent["children"][1]["textContent"].as<std::string>(), "hidden");
     }
+
+    TEST_F(TestEvents, ChildrenEventsAreRemovedWithTheirElement)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+
+        const auto token = std::make_shared<int>();
+        Observed<std::string> neverChanges{"value"};
+        Observed<Rows> rows{makeRows(3)};
+        render(body{}(range(rows), [&](long long, auto const&) -> Nui::ElementRenderer {
+            return div{}(observe(neverChanges), [token](std::string const& value) {
+                return value;
+            });
+        }));
+
+        rows.clear();
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(token.use_count(), 1);
+    }
+
+    TEST_F(TestEvents, ChildrenAreStillRenderedAfterSeveralChanges)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Observed<Rows> rows{makeRows(2)};
+        render(body{reference = parent}(range(rows), [](long long, auto const& row) -> Nui::ElementRenderer {
+            return div{}(row->name);
+        }));
+
+        for (auto const* name : {"first", "second", "third"})
+        {
+            rows.value()[1]->name = name;
+            globalEventContext.executeActiveEventsImmediately();
+            EXPECT_EQ(parent["children"][1]["textContent"].as<std::string>(), name);
+        }
+    }
+
+    TEST_F(TestEvents, ReplacedElementDoesNotRenderItsOldChildren)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        bool showOld = true;
+        Nui::val parent;
+        Observed<std::string> oldText{"old"};
+        Observed<std::vector<int>> rows{std::vector<int>{1}};
+        render(body{reference = parent}(range(rows), [&](long long, int) -> Nui::ElementRenderer {
+            if (!showOld)
+                return div{}("new");
+            return div{}(oldText);
+        }));
+
+        showOld = false;
+        rows[0] = 2;
+        globalEventContext.executeActiveEventsImmediately();
+        oldText = "changed";
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(parent["children"][0]["textContent"].as<std::string>(), "new");
+    }
+
+    TEST_F(TestEvents, ChildrenEventsAreRemovedAfterTheChildrenWereRenderedAgain)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+
+        const auto token = std::make_shared<int>();
+        Observed<int> value{0};
+        Observed<Rows> rows{makeRows(3)};
+        render(body{}(range(rows), [&](long long, auto const&) -> Nui::ElementRenderer {
+            return div{}(observe(value), [token](int number) {
+                return std::to_string(number);
+            });
+        }));
+
+        value = 1;
+        globalEventContext.executeActiveEventsImmediately();
+        rows.clear();
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(token.use_count(), 1);
+    }
 }

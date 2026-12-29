@@ -4,7 +4,8 @@
 
 namespace Nui::Detail
 {
-    inline void makeChildrenUpdateEvent(auto& observedValues, auto& childrenRefabricator, auto& createdSelfWeak)
+    [[nodiscard]] inline EventContext::EventIdType
+    makeChildrenUpdateEvent(auto& observedValues, auto& childrenRefabricator, auto& createdSelfWeak)
     {
         const auto eventId = Nui::globalEventContext.registerEvent(
             Event{
@@ -16,5 +17,6 @@ namespace Nui::Detail
                     return !createdSelfWeak.expired();
                 }});
         observedValues.attachOneshotEvent(eventId);
+        return eventId;
     }
 }
