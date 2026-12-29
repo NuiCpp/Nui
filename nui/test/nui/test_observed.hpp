@@ -225,4 +225,38 @@ namespace Nui::Tests
         EXPECT_EQ(container.value(), "AXCDEF");
         textBodyParityTest(container, parent);
     }
+
+    namespace
+    {
+        struct OnlySubtractable
+        {
+            int value;
+
+            OnlySubtractable& operator-=(int amount)
+            {
+                value -= amount;
+                return *this;
+            }
+        };
+    }
+
+    TEST_F(TestObserved, MinusAssignmentNeedsMinusOperatorOnly)
+    {
+        static_assert(MinusAssignable<OnlySubtractable, int>);
+        static_assert(!MinusAssignable<std::string, std::string>);
+
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using Nui::Attributes::reference;
+
+        Nui::val element;
+        Observed<OnlySubtractable> observed{OnlySubtractable{.value = 10}};
+        render(body{}(div{reference = element}(observe(observed), [&observed]() -> std::string {
+            return std::to_string(observed.value().value);
+        })));
+
+        observed -= 3;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(element["textContent"].as<std::string>(), "7");
+    }
 }
