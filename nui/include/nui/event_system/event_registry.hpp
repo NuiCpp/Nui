@@ -44,6 +44,14 @@ namespace Nui
         }
 
         /**
+         * @brief Returns false when the event was removed. May still return true for a while after the removal.
+         */
+        bool hasEvent(EventIdType id) const
+        {
+            return registry_.contains(id);
+        }
+
+        /**
          * @brief Returns a pointer to the selected event (only valid until the next activation or event execution). May
          * return nullptr when the event id was not found.
          *

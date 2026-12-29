@@ -102,10 +102,12 @@ namespace Nui
 
         void attachEvent(EventContext::EventIdType eventId) const
         {
+            dropRemovedEventsWhenFull(attachedEvents_);
             attachedEvents_.emplace_back(eventId);
         }
         void attachOneshotEvent(EventContext::EventIdType eventId) const
         {
+            dropRemovedEventsWhenFull(attachedOneshotEvents_);
             attachedOneshotEvents_.emplace_back(eventId);
         }
         void detachEvent(EventContext::EventIdType eventId) const
@@ -167,6 +169,22 @@ namespace Nui
         {
             NUI_ASSERT(eventContext_ != nullptr, "Event context must never be null.");
             return *eventContext_;
+        }
+
+      private:
+        /// Elements remove their events without telling the observed value. Checking only before the list would grow, and
+        /// growing it when most events are still there, keeps attaching cheap.
+        void dropRemovedEventsWhenFull(std::vector<EventContext::EventIdType>& events) const
+        {
+            NUI_ASSERT(eventContext_ != nullptr, "Event context must never be null.");
+
+            if (events.size() < events.capacity())
+                return;
+            std::erase_if(events, [this](auto id) {
+                return !eventContext_->hasEvent(id);
+            });
+            if (events.size() > events.capacity() / 2)
+                events.reserve(events.capacity() * 2);
         }
 
       protected:
