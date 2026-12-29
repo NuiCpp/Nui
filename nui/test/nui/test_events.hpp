@@ -10,6 +10,8 @@
 #include <nui/event_system/event_context.hpp>
 #include <nui/event_system/observed_value.hpp>
 #include <nui/event_system/listen.hpp>
+#include <nui/frontend/attributes.hpp>
+#include <nui/frontend/elements.hpp>
 
 namespace Nui::Tests
 {
@@ -17,7 +19,21 @@ namespace Nui::Tests
     using namespace std::string_literals;
 
     class TestEvents : public CommonTestFixture
-    {};
+    {
+      protected:
+        struct Row
+        {
+            Observed<std::string> name{"initial"};
+        };
+        using Rows = std::vector<std::shared_ptr<Row>>;
+
+        static Rows makeRows(std::size_t count)
+        {
+            Rows rows;
+            std::generate_n(std::back_inserter(rows), count, std::make_shared<Row>);
+            return rows;
+        }
+    };
 
     TEST_F(TestEvents, ListenedEventIsExecuted)
     {
@@ -360,5 +376,158 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
 
         EXPECT_EQ(obs.value(), 50);
+    }
+
+    TEST_F(TestEvents, RowCanBeReplacedWhenItOwnsTheObservedOfAnAttribute)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Observed<Rows> rows{makeRows(2)};
+        render(body{reference = parent}(range(rows), [](long long, auto const& row) -> Nui::ElementRenderer {
+            return div{class_ = row->name}();
+        }));
+
+        rows[1] = std::make_shared<Row>();
+        globalEventContext.executeActiveEventsImmediately();
+
+        rows.value()[1]->name = "changed";
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(parent["children"][1]["attributes"]["class"].as<std::string>(), "changed");
+    }
+
+    TEST_F(TestEvents, RowCanBeRemovedAfterChangingTheObservedOfAnAttribute)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Observed<Rows> rows{makeRows(2)};
+        render(body{reference = parent}(range(rows), [](long long, auto const& row) -> Nui::ElementRenderer {
+            return div{class_ = row->name}();
+        }));
+
+        rows.value()[0]->name = "changed";
+        rows.erase(rows.begin());
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(parent["children"]["length"].as<long long>(), 1);
+    }
+
+    TEST_F(TestEvents, AttributeFollowsObservedWithItsOwnEventContext)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        EventContext context;
+        Observed<int> direct{context};
+        auto shared = std::make_shared<Observed<int>>(context);
+        Observed<int> combined{context};
+        Nui::val parent;
+        render(
+            body{reference = parent}(
+                div{tabIndex = direct}(),
+                div{tabIndex = shared}(),
+                div{tabIndex = observe(combined).generate([](int value) {
+                    return value;
+                })}()));
+
+        direct = 1;
+        *shared = 2;
+        combined = 3;
+        context.executeActiveEventsImmediately();
+        EXPECT_EQ(parent["children"][0]["attributes"]["tabIndex"].as<long long>(), 1);
+        EXPECT_EQ(parent["children"][1]["attributes"]["tabIndex"].as<long long>(), 2);
+        EXPECT_EQ(parent["children"][2]["attributes"]["tabIndex"].as<long long>(), 3);
+    }
+
+    TEST_F(TestEvents, ReplacedElementLeavesNoEventInTheContextOfItsObserved)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        EventContext context;
+        Observed<int> shown{context};
+        Observed<int> other{context};
+        int calls = 0;
+        for (int i = 0; i != 10; ++i)
+        {
+            listen(other, [&calls](int) {
+                ++calls;
+            });
+        }
+
+        bool show = true;
+        Observed<std::vector<int>> rows{std::vector<int>{1}};
+        render(body{}(range(rows), [&](long long, int) -> Nui::ElementRenderer {
+            if (show)
+                return div{tabIndex = shown}();
+            return div{}();
+        }));
+        EXPECT_EQ(shown.attachedEventCount(), 1);
+
+        show = false;
+        rows[0] = 2;
+        globalEventContext.executeActiveEventsImmediately();
+        shown = 1;
+        context.executeActiveEventsImmediately();
+        EXPECT_EQ(calls, 0);
+    }
+
+    TEST_F(TestEvents, AttributeFollowsObservedValuesFromDifferentEventContexts)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        EventContext context;
+        Observed<int> own{context};
+        Observed<int> global{0};
+        Observed<int> other{context};
+        int calls = 0;
+        for (int i = 0; i != 10; ++i)
+        {
+            listen(other, [&calls](int) {
+                ++calls;
+            });
+        }
+
+        bool show = true;
+        int generated = 0;
+        Nui::val parent;
+        Observed<std::vector<int>> rows{std::vector<int>{1}};
+        render(body{reference = parent}(range(rows), [&](long long, int) -> Nui::ElementRenderer {
+            if (!show)
+                return div{}();
+            return div{tabIndex = observe(own, global).generate([&generated](int ownValue, int globalValue) {
+                ++generated;
+                return ownValue * 10 + globalValue;
+            })}();
+        }));
+        const auto shown = [&parent]() {
+            return parent["children"][0]["attributes"]["tabIndex"].as<long long>();
+        };
+
+        own = 1;
+        context.executeActiveEventsImmediately();
+        EXPECT_EQ(shown(), 10);
+        global = 2;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shown(), 12);
+
+        show = false;
+        rows[0] = 2;
+        globalEventContext.executeActiveEventsImmediately();
+        generated = 0;
+        own = 3;
+        global = 4;
+        context.executeActiveEventsImmediately();
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(generated, 0);
+        EXPECT_EQ(calls, 0);
     }
 }

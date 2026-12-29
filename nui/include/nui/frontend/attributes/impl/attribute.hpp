@@ -23,34 +23,27 @@ namespace Nui
             std::string data;
         };
 
+        /// Registers the event that updates the attribute and returns the function that removes it again. The returned
+        /// function is empty if there is no event.
+        using CreateEventFunction =
+            std::function<std::function<void()>(std::weak_ptr<Dom::ChildlessElement>&& element)>;
+
         Attribute() = default;
-        explicit Attribute(
-            std::function<void(Dom::ChildlessElement&)> setter,
-            std::function<EventContext::EventIdType(std::weak_ptr<Dom::ChildlessElement>&& element)> createEvent = {},
-            std::function<void(EventContext::EventIdType const&)> clearEvent = {})
+        explicit Attribute(std::function<void(Dom::ChildlessElement&)> setter, CreateEventFunction createEvent = {})
             : attributeImpl_{RegularAttribute{.setter = std::move(setter)}}
             , createEvent_{std::move(createEvent)}
-            , clearEvent_{std::move(clearEvent)}
         {}
-        Attribute(
-            std::string data,
-            std::function<EventContext::EventIdType(std::weak_ptr<Dom::ChildlessElement>&& element)> createEvent,
-            std::function<void(EventContext::EventIdType const&)> clearEvent)
+        Attribute(std::string data, CreateEventFunction createEvent)
             : attributeImpl_{StringDataAttribute{
                   .data = std::move(data),
               }}
             , createEvent_{std::move(createEvent)}
-            , clearEvent_{std::move(clearEvent)}
         {}
-        Attribute(
-            std::string_view data,
-            std::function<EventContext::EventIdType(std::weak_ptr<Dom::ChildlessElement>&& element)> createEvent,
-            std::function<void(EventContext::EventIdType const&)> clearEvent)
+        Attribute(std::string_view data, CreateEventFunction createEvent)
             : attributeImpl_{StringDataAttribute{
                   .data = std::string{data},
               }}
             , createEvent_{std::move(createEvent)}
-            , clearEvent_{std::move(clearEvent)}
         {}
 
         Attribute(Attribute const&) = default;
@@ -60,8 +53,7 @@ namespace Nui
         ~Attribute() = default;
 
         void setOn(Dom::ChildlessElement& element) const;
-        EventContext::EventIdType createEvent(std::weak_ptr<Dom::ChildlessElement>&& element) const;
-        std::function<void(EventContext::EventIdType const&)> getEventClear() const;
+        std::function<void()> createEvent(std::weak_ptr<Dom::ChildlessElement>&& element) const;
 
         std::string stringData() const;
 
@@ -77,8 +69,7 @@ namespace Nui
 
       private:
         std::variant<std::monostate, RegularAttribute, StringDataAttribute> attributeImpl_{};
-        std::function<EventContext::EventIdType(std::weak_ptr<Dom::ChildlessElement>&& element)> createEvent_{};
-        std::function<void(EventContext::EventIdType const&)> clearEvent_{};
+        CreateEventFunction createEvent_{};
         bool defer_{false};
     };
 

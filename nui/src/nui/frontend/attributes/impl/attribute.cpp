@@ -15,16 +15,11 @@ namespace Nui
         std::get<RegularAttribute>(attributeImpl_).setter(element);
     }
     //---------------------------------------------------------------------------------------------------------------------
-    EventContext::EventIdType Attribute::createEvent(std::weak_ptr<Dom::ChildlessElement>&& element) const
+    std::function<void()> Attribute::createEvent(std::weak_ptr<Dom::ChildlessElement>&& element) const
     {
         if (createEvent_)
             return createEvent_(std::move(element));
-        return EventContext::invalidEventId;
-    }
-    //---------------------------------------------------------------------------------------------------------------------
-    std::function<void(EventContext::EventIdType const&)> Attribute::getEventClear() const
-    {
-        return clearEvent_;
+        return {};
     }
     //---------------------------------------------------------------------------------------------------------------------
     std::string Attribute::stringData() const

@@ -1718,16 +1718,6 @@ namespace Nui
                 return observed_->value();
             }
 
-            void attachEvent(auto eventId) const
-            {
-                observed_->attachEvent(eventId);
-            }
-
-            void detachEvent(auto eventId) const
-            {
-                observed_->detachEvent(eventId);
-            }
-
           private:
             Observed<T, Tags> const* observed_;
         };
