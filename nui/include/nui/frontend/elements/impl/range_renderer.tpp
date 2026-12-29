@@ -271,16 +271,17 @@ namespace Nui::Detail
             if (valueRange)
             {
                 valueRange->attachReaderContext(this->ownContextPtr());
-                valueRange->attachEvent(
-                    Nui::globalEventContext.registerEvent(
-                        Event{
-                            [self = this->shared_from_this()](int) -> bool {
-                                return self->updateChildren(false);
-                            },
-                            [this /* fine because other function holds this */]() {
-                                return !weakMaterialized_.expired();
-                            },
-                        }));
+                const auto eventId = Nui::globalEventContext.registerEvent(
+                    Event{
+                        [self = this->shared_from_this()](int) -> bool {
+                            return self->updateChildren(false);
+                        },
+                        [this /* fine because other function holds this */]() {
+                            return !weakMaterialized_.expired();
+                        },
+                    });
+                valueRange->attachEvent(eventId);
+                materialized->setChildrenEvent(eventId);
                 updateChildren(true);
             }
         }
@@ -316,16 +317,17 @@ namespace Nui::Detail
             if (valueRange)
             {
                 valueRange->attachReaderContext(this->ownContextPtr());
-                valueRange->attachEvent(
-                    Nui::globalEventContext.registerEvent(
-                        Event{
-                            [self = this->shared_from_this()](int) -> bool {
-                                return self->updateChildren(true);
-                            },
-                            [this /* fine because other function holds this */]() {
-                                return !weakMaterialized_.expired();
-                            },
-                        }));
+                const auto eventId = Nui::globalEventContext.registerEvent(
+                    Event{
+                        [self = this->shared_from_this()](int) -> bool {
+                            return self->updateChildren(true);
+                        },
+                        [this /* fine because other function holds this */]() {
+                            return !weakMaterialized_.expired();
+                        },
+                    });
+                valueRange->attachEvent(eventId);
+                materialized->setChildrenEvent(eventId);
                 updateChildren(true);
             }
         }
@@ -371,16 +373,17 @@ namespace Nui::Detail
         void operator()(auto& materialized)
         {
             weakMaterialized_ = materialized;
-            unoptimizedRange_.underlying().attachEvent(
-                Nui::globalEventContext.registerEvent(
-                    Event{
-                        [self = this->shared_from_this()](int) -> bool {
-                            return self->updateChildren(true);
-                        },
-                        [this]() {
-                            return !weakMaterialized_.expired();
-                        },
-                    }));
+            const auto eventId = Nui::globalEventContext.registerEvent(
+                Event{
+                    [self = this->shared_from_this()](int) -> bool {
+                        return self->updateChildren(true);
+                    },
+                    [this]() {
+                        return !weakMaterialized_.expired();
+                    },
+                });
+            unoptimizedRange_.underlying().attachEvent(eventId);
+            materialized->setChildrenEvent(eventId);
             updateChildren(true);
         }
 
