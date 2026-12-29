@@ -156,7 +156,9 @@ namespace Nui
                         if (!childrenRefabricator || !parent || observedValues.isAnyExpired())
                             return;
 
-                        Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak);
+                        // Not removed with the parent, which can contain several fragments.
+                        static_cast<void>(
+                            Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak));
 
                         // regenerate children
                         if constexpr ((std::is_same_v<RenderInvokeResultType, std::string>))
@@ -186,7 +188,8 @@ namespace Nui
 
                         // clear children
                         parent->clearChildren();
-                        Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak);
+                        parent->setChildrenEvent(
+                            Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak));
 
                         // regenerate children
                         if constexpr ((std::is_same_v<RenderInvokeResultType, std::string>))

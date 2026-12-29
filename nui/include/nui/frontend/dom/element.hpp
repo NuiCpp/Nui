@@ -81,8 +81,7 @@ namespace Nui::Dom
         ~Element() override
         {
             clearChildren();
-            if (unsetup_)
-                unsetup_();
+            clearEvents();
             destroy_(element_);
         }
 
@@ -125,9 +124,7 @@ namespace Nui::Dom
         auto slotFor(value_type const& value)
         {
             clearChildren();
-            if (unsetup_)
-                unsetup_();
-            unsetup_ = {};
+            clearEvents();
 
             element_.call<Nui::val>("replaceWith", value->val());
             element_ = value->val();
@@ -287,6 +284,12 @@ namespace Nui::Dom
             children_.clear();
         }
 
+        /// @brief Sets the event that renders the children, it is removed together with this element.
+        void setChildrenEvent(EventContext::EventIdType eventId)
+        {
+            childrenEvent_ = eventId;
+        }
+
         bool hasChildren() const
         {
             return !children_.empty();
@@ -303,12 +306,21 @@ namespace Nui::Dom
         }
 
       private:
-        void replaceElementImpl(HtmlElement const& element)
+        void clearEvents()
         {
-            clearChildren();
             if (unsetup_)
                 unsetup_();
             unsetup_ = {};
+
+            if (childrenEvent_ != EventContext::invalidEventId)
+                globalEventContext.removeEvent(childrenEvent_);
+            childrenEvent_ = EventContext::invalidEventId;
+        }
+
+        void replaceElementImpl(HtmlElement const& element)
+        {
+            clearChildren();
+            clearEvents();
 
 #ifndef NDEBUG
             if (element_.isUndefined())
@@ -329,6 +341,7 @@ namespace Nui::Dom
         collection_type children_;
         std::function<void()> unsetup_;
         std::function<void(HtmlElement const& element)> deferredSetup_;
+        EventContext::EventIdType childrenEvent_{EventContext::invalidEventId};
     };
 
     inline std::shared_ptr<Element> makeStandaloneElement(std::invocable<Element&, Renderer const&> auto&& fn)
