@@ -125,4 +125,104 @@ namespace Nui::Tests
 
         EXPECT_EQ(**copy, 1);
     }
+
+    TEST_F(TestObserved, PlusAssignmentUpdatesText)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using Nui::Attributes::reference;
+
+        Nui::val element;
+        Observed<std::string> observed{"label"};
+        render(body{}(div{reference = element}(observed)));
+
+        observed += " !!!";
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(element["textContent"].as<std::string>(), "label !!!");
+
+        observed += " !!!";
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(element["textContent"].as<std::string>(), "label !!! !!!");
+    }
+
+    TEST_F(TestObserved, PlusAndMinusAssignmentUpdateNumber)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using Nui::Attributes::reference;
+
+        Nui::val element;
+        Observed<int> observed{10};
+        render(body{}(div{reference = element}(observed)));
+
+        observed += 5;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(element["textContent"].as<std::string>(), "15");
+
+        observed -= 7;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(element["textContent"].as<std::string>(), "8");
+    }
+
+    TEST_F(TestObserved, PlusAssignmentUpdatesRange)
+    {
+        Nui::val parent;
+        Observed<std::string> container{"ABC"};
+        rangeTextBodyRender(container, parent);
+
+        container += "DEF";
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(container, parent);
+        EXPECT_EQ(parent["children"]["length"].as<long long>(), 6);
+    }
+
+    TEST_F(TestObserved, PlusAssignmentUpdatesRangeWithPendingChanges)
+    {
+        Nui::val parent;
+        Observed<std::string> container{"ABC"};
+        rangeTextBodyRender(container, parent);
+
+        container.push_back('D');
+        container += "EF";
+        container.erase(0, 1);
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(container, parent);
+        EXPECT_EQ(parent["children"]["length"].as<long long>(), 5);
+    }
+
+    TEST_F(TestObserved, PlusAssignmentRendersOnlyAddedCharactersOfRange)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using Nui::Attributes::reference;
+
+        Nui::val parent;
+        std::string rendered;
+        Observed<std::string> container{"ABC"};
+        render(body{reference = parent}(range(container), [&rendered](long long, char element) {
+            rendered += element;
+            return div{}(std::string{element});
+        }));
+        rendered.clear();
+
+        container += "DEF";
+        container += 'G';
+        container += "";
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(rendered, "DEFG");
+        textBodyParityTest(container, parent);
+    }
+
+    TEST_F(TestObserved, PlusAssignmentUpdatesRangeWithPendingModification)
+    {
+        Nui::val parent;
+        Observed<std::string> container{"ABC"};
+        rangeTextBodyRender(container, parent);
+
+        container[1] = 'X';
+        container += "DEF";
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(container.value(), "AXCDEF");
+        textBodyParityTest(container, parent);
+    }
 }
