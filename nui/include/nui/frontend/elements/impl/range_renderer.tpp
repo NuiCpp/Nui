@@ -37,7 +37,7 @@ namespace Nui::Detail
             Generator&& elementRenderer,
             RendererVector&& before,
             RendererVector&& after)
-            : elementRenderer_{std::forward<GeneratorT>(elementRenderer)}
+            : elementRenderer_{std::forward<Generator>(elementRenderer)}
             , before_{std::move(before)}
             , after_{std::move(after)}
             , valueRange_{std::forward<ObservedAddMutableReference_t<ObservedType>>(observed)}
@@ -346,7 +346,7 @@ namespace Nui::Detail
             UnoptimizedRange<RangeLike, ObservedT...>&& unoptimizedRange,
             Generator&& elementRenderer)
             : unoptimizedRange_{std::move(unoptimizedRange)}
-            , elementRenderer_{std::forward<GeneratorT>(elementRenderer)}
+            , elementRenderer_{std::forward<Generator>(elementRenderer)}
         {}
 
         bool updateChildren(bool)

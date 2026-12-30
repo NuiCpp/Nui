@@ -3576,6 +3576,41 @@ namespace Nui::Tests
         EXPECT_EQ(parent["children"][2]["textContent"].as<std::string>(), "gamma");
     }
 
+    TEST_F(TestRanges, NamedRowRendererIsKeptAlive)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Nui::val unoptimizedParent;
+        Observed<std::vector<int>> vec{std::vector<int>{1, 2}};
+        std::vector<int> unobserved{1, 2};
+        Observed<int> trigger{0};
+        const auto makeView = [&](std::string const& suffix) -> Nui::ElementRenderer {
+            auto renderRow = [suffix](long long, int number) -> Nui::ElementRenderer {
+                return div{}(std::to_string(number) + suffix);
+            };
+            return body{}(
+                div{reference = parent}(range(vec), renderRow),
+                div{reference = unoptimizedParent}(range(unobserved, trigger), renderRow));
+        };
+        render(makeView(" with a suffix that is too long for the small string optimization"));
+
+        vec.push_back(3);
+        unobserved.push_back(3);
+        trigger = 1;
+        globalEventContext.executeActiveEventsImmediately();
+
+        for (auto const& element : {parent, unoptimizedParent})
+        {
+            ASSERT_EQ(element["children"]["length"].as<long long>(), 3);
+            EXPECT_EQ(
+                element["children"][2]["textContent"].as<std::string>(),
+                "3 with a suffix that is too long for the small string optimization");
+        }
+    }
+
     TEST_F(TestRanges, LvalueRangeStillWorks)
     {
         // Regression guard: the rvalue overload must not shadow the

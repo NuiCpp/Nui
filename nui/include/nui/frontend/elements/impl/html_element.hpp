@@ -214,9 +214,10 @@ namespace Nui
         // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
         auto rangeRender(RangeType&& valueRange, GeneratorT&& elementRenderer) &&
         {
+            using RowRenderer = std::decay_t<GeneratorT>;
             return [self = this->clone(),
                     rangeRenderer = std::make_shared<
-                        Detail::RangeRenderer<std::decay_t<RangeType>, GeneratorT, RangeType::isRandomAccess>>(
+                        Detail::RangeRenderer<std::decay_t<RangeType>, RowRenderer, RangeType::isRandomAccess>>(
                         std::forward<RangeType>(valueRange).underlying(),
                         std::forward<GeneratorT>(elementRenderer),
                         valueRange.ejectBefore(),
@@ -370,9 +371,10 @@ namespace Nui
         // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): false positive
         auto operator()(UnoptimizedRange<IteratorT, ObservedT...>&& unoptimizedRange, GeneratorT&& elementRenderer) &&
         {
+            using RowRenderer = std::decay_t<GeneratorT>;
             return [self = this->clone(),
                     rangeRenderer =
-                        std::make_shared<Detail::UnoptimizedRangeRenderer<IteratorT, GeneratorT, ObservedT...>>(
+                        std::make_shared<Detail::UnoptimizedRangeRenderer<IteratorT, RowRenderer, ObservedT...>>(
                             std::move(unoptimizedRange), std::forward<GeneratorT>(elementRenderer))](
                        auto& parentElement, Renderer const& gen) {
                 if (gen.type == RendererType::Inplace)
