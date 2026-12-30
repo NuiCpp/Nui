@@ -134,6 +134,31 @@ namespace Nui::Tests
         rowParityTest(rows, parent);
     }
 
+    TEST_F(TestRangeTracking, DifferentChangesAfterAPendingAssignmentAreRenderedOnce)
+    {
+        Nui::val parent;
+        auto rows = makeRows<std::vector>(1);
+        rangeTextBodyRender(rows, parent);
+
+        rows = std::vector<std::string>{"a", "b"};
+        rows[0] = "modified";
+        rows.push_back("c");
+        globalEventContext.executeActiveEventsImmediately();
+        rowParityTest(rows, parent);
+
+        rows = std::vector<std::string>{"a", "b"};
+        rows.push_back("c");
+        rows.erase(rows.cbegin());
+        globalEventContext.executeActiveEventsImmediately();
+        rowParityTest(rows, parent);
+
+        rows = std::vector<std::string>{"a", "b"};
+        rows.erase(rows.cbegin());
+        rows.push_back("c");
+        globalEventContext.executeActiveEventsImmediately();
+        rowParityTest(rows, parent);
+    }
+
     TEST_F(TestRangeTracking, InsertAfterPendingModificationRendersTheModifiedRow)
     {
         Nui::val parent;

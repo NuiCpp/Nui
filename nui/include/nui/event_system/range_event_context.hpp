@@ -253,6 +253,10 @@ namespace Nui
                 return InsertResult::Perform;
             }
 
+            // The full update renders this change too.
+            if (fullRangeUpdate_)
+                return InsertResult::Accepted;
+
             if (operationType_ == RangeOperationType::Keep)
             {
                 operationType_ = type;
