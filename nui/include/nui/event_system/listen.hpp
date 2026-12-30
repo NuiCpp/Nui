@@ -195,10 +195,14 @@ namespace Nui
     [[nodiscard("The returned ListenRemover must be stored to keep the listener alive")]]
     ListenRemover<Observed<ValueT, Tags>> smartListen(Observed<ValueT, Tags> const& obs, FunctionT&& onEvent)
     {
-        const auto eventId = listen(obs, [fn = std::forward<FunctionT>(onEvent), &obs](auto&& value) mutable {
-            obs.eventContext().delayToAfterProcessing([&fn, value = std::forward<decltype(value)>(value)]() mutable {
-                fn(std::forward<decltype(value)>(value));
-            });
+        auto listener = std::make_shared<std::decay_t<FunctionT>>(std::forward<FunctionT>(onEvent));
+        const auto eventId = listen(obs, [listener = std::move(listener), &obs](auto&& value) {
+            // The listener can be removed before the delayed call.
+            obs.eventContext().delayToAfterProcessing(
+                [weakListener = std::weak_ptr{listener}, value = std::forward<decltype(value)>(value)]() mutable {
+                    if (const auto listener = weakListener.lock(); listener)
+                        (*listener)(std::forward<decltype(value)>(value));
+                });
         });
         return ListenRemover{eventId, obs};
     }
