@@ -2984,6 +2984,68 @@ namespace Nui::Tests
         EXPECT_EQ(fresh.readerContextCount(), 0u);
     }
 
+    TEST_F(TestRanges, MoveAssignmentUpdatesView)
+    {
+        Nui::val parent;
+        Observed<std::vector<char>> vec{{'A', 'B', 'C', 'D'}};
+        Observed<std::vector<char>> other{{'X', 'Y'}};
+        rangeTextBodyRender(vec, parent);
+
+        vec = std::move(other);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(vec.size(), 2u);
+        textBodyParityTest(vec, parent);
+
+        vec.push_back('Z');
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, parent);
+    }
+
+    TEST_F(TestRanges, MovedFromContainerStillUpdatesItsView)
+    {
+        Nui::val parent;
+        Observed<std::vector<char>> vec{{'A', 'B', 'C', 'D'}};
+        rangeTextBodyRender(vec, parent);
+
+        const Observed<std::vector<char>> other{std::move(vec)};
+        vec = std::vector<char>{'X', 'Y'};
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, parent);
+
+        vec.push_back('Z');
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, parent);
+    }
+
+    TEST_F(TestRanges, SwappedContainersUpdateTheirOwnViews)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val left;
+        Nui::val right;
+        Observed<std::vector<char>> vec{{'A', 'B', 'C', 'D'}};
+        Observed<std::vector<char>> other{{'X', 'Y'}};
+        const auto renderElement = [](long long, auto const& element) -> Nui::ElementRenderer {
+            return div{}(std::string{element});
+        };
+        render(
+            body{}(
+                div{reference = left}(range(vec), renderElement), div{reference = right}(range(other), renderElement)));
+
+        std::swap(vec, other);
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, left);
+        textBodyParityTest(other, right);
+
+        vec.push_back('Z');
+        other.erase(other.begin());
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, left);
+        textBodyParityTest(other, right);
+    }
+
     TEST_F(TestRanges, CanRenderRangeEvenDuringPendingModification)
     {
         Nui::val parent1;

@@ -5,7 +5,6 @@
 #include <nui/event_system/event_context.hpp>
 #include <nui/utility/assert.hpp>
 #include <nui/utility/meta/pick_first.hpp>
-#include <nui/utility/move_detector.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -765,31 +764,48 @@ namespace Nui
       public:
         explicit ObservedContainer(CustomEventContextFlag_t, EventContext& ctx)
             : ModifiableObserved<ContainerT, Tags>{CustomEventContextFlag, ctx}
-            , afterEffectId_{registerAfterEffect()}
         {}
         explicit ObservedContainer()
             : ModifiableObserved<ContainerT, Tags>{}
-            , afterEffectId_{registerAfterEffect()}
         {}
         template <typename T = ContainerT>
         explicit ObservedContainer(CustomEventContextFlag_t, EventContext& ctx, T&& t)
             : ModifiableObserved<ContainerT, Tags>{CustomEventContextFlag, ctx, std::forward<T>(t)}
-            , afterEffectId_{registerAfterEffect()}
         {}
         template <typename T = ContainerT>
         requires std::constructible_from<ContainerT, T>
         explicit ObservedContainer(T&& t)
             : ModifiableObserved<ContainerT, Tags>{std::forward<T>(t)}
-            , afterEffectId_{registerAfterEffect()}
         {}
 
         ObservedContainer(const ObservedContainer&) = delete;
-        ObservedContainer(ObservedContainer&&) = default;
+        // Ranges are rendered from a specific observed container, so their contexts stay with it.
+        ObservedContainer(ObservedContainer&& other) noexcept
+            : ModifiableObserved<ContainerT, Tags>{std::move(other)}
+        {
+            other.forEachReaderContext([](RangeEventContext& c) {
+                c.reset(true);
+            });
+        }
         ObservedContainer& operator=(const ObservedContainer&) = delete;
-        ObservedContainer& operator=(ObservedContainer&&) = default;
+        ObservedContainer& operator=(ObservedContainer&& other) noexcept
+        {
+            if (this != &other)
+            {
+                forEachReaderContext([](RangeEventContext& c) {
+                    c.reset(true);
+                });
+                other.forEachReaderContext([](RangeEventContext& c) {
+                    c.reset(true);
+                });
+                ModifiableObserved<ContainerT, Tags>::operator=(
+                    static_cast<ModifiableObserved<ContainerT, Tags>&&>(other));
+            }
+            return *this;
+        }
         ~ObservedContainer()
         {
-            if (!moveDetector_.wasMoved())
+            if (readerContexts_)
                 ObservedBase::eventContext_->removeAfterEffect(afterEffectId_);
         }
 
@@ -1208,12 +1224,17 @@ namespace Nui
         }
         void attachReaderContext(std::shared_ptr<RangeEventContext> const& ctx) const
         {
+            if (!readerContexts_)
+            {
+                readerContexts_ = std::make_shared<std::vector<std::weak_ptr<RangeEventContext>>>();
+                afterEffectId_ = registerAfterEffect();
+            }
             readerContexts_->emplace_back(ctx);
         }
 
         std::size_t readerContextCount() const
         {
-            return readerContexts_->size();
+            return readerContexts_ ? readerContexts_->size() : 0;
         }
 
       protected:
@@ -1221,7 +1242,8 @@ namespace Nui
         {
             if (force)
                 forEachReaderContext([](RangeEventContext& c) { c.reset(true); });
-            ObservedBase::eventContext_->activateAfterEffect(afterEffectId_);
+            if (readerContexts_)
+                ObservedBase::eventContext_->activateAfterEffect(afterEffectId_);
             ObservedBase::update(force);
         }
 
@@ -1229,6 +1251,8 @@ namespace Nui
         template <typename Fn>
         void forEachReaderContext(Fn const& fn) const
         {
+            if (!readerContexts_)
+                return;
             auto& readers = *readerContexts_;
             auto it = readers.begin();
             while (it != readers.end())
@@ -1317,7 +1341,7 @@ namespace Nui
             doInsert(0);
         }
 
-        auto registerAfterEffect()
+        auto registerAfterEffect() const
         {
             NUI_ASSERT(ObservedBase::eventContext_ != nullptr, "Event context must never be null.");
             return ObservedBase::eventContext_->registerAfterEffect(
@@ -1364,10 +1388,9 @@ namespace Nui
         }
 
       protected:
-        MoveDetector moveDetector_;
-        mutable std::shared_ptr<std::vector<std::weak_ptr<RangeEventContext>>> readerContexts_{
-            std::make_shared<std::vector<std::weak_ptr<RangeEventContext>>>()};
-        mutable EventContext::EventIdType afterEffectId_;
+        // Created with the after effect when the first range is attached.
+        mutable std::shared_ptr<std::vector<std::weak_ptr<RangeEventContext>>> readerContexts_{};
+        mutable EventContext::EventIdType afterEffectId_{EventContext::invalidEventId};
     };
 
     template <typename T, typename Tags = void>
