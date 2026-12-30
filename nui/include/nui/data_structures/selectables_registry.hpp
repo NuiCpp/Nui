@@ -315,12 +315,11 @@ namespace Nui
             if (p == std::end(items_))
                 return end();
 
+            // Destroyed last, because its destructor may erase other items.
+            const auto removed = std::exchange(p->item, std::nullopt);
             // Selected items are already taken out of the count.
-            if (p->item)
-            {
-                p->item.reset();
+            if (removed)
                 --itemCount_;
-            }
 
             auto result = condense();
             return {result, items_.begin(), items_.end()};

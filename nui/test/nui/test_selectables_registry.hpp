@@ -614,4 +614,27 @@ namespace Nui::Tests
         EXPECT_FALSE(registry.pop(selected).has_value());
         EXPECT_EQ(registry.size(), 1);
     }
+
+    TEST_F(TestSelectablesRegistry, ErasedItemCanEraseAnotherOneWhenItIsDestroyed)
+    {
+        struct Item
+        {
+            std::shared_ptr<int> value;
+            std::shared_ptr<void> onDestroy;
+        };
+        SelectablesRegistry<Item> items;
+        SelectablesRegistry<Item>::IdType inner = 0;
+        const auto outer = items.append(Item{nullptr, std::shared_ptr<void>{nullptr, [&items, &inner](void*) {
+                                                                                items.erase(inner);
+                                                                            }}});
+        inner = items.append(Item{});
+        const auto kept = items.append(Item{std::make_shared<int>(42), nullptr});
+        for (int i = 0; i != 3; ++i)
+            items.erase(items.append(Item{}));
+
+        items.erase(outer);
+        EXPECT_EQ(items.size(), 1);
+        ASSERT_NE(items[kept].value, nullptr);
+        EXPECT_EQ(*items[kept].value, 42);
+    }
 }
