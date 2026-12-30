@@ -170,4 +170,22 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
         EXPECT_EQ(shownRows(parent), "");
     }
+
+    TEST_F(TestRangeViews, RendererWithRangeFollowsAContainerThatWasCreatedAnew)
+    {
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        std::optional<Observed<std::vector<int>>> rows{std::in_place, std::vector<int>{1, 2}};
+        const Nui::ElementRenderer view = body{reference = parent}(range(*rows), renderRow);
+        render(view);
+        render(Nui::ElementRenderer{body{}()});
+
+        rows.emplace(std::vector<int>{3, 4});
+        render(view);
+        rows->push_back(5);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownRows(parent), rowsOf(*rows));
+    }
 }
