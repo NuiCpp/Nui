@@ -3513,6 +3513,76 @@ namespace Nui::Tests
         }
     }
 
+    TEST_F(TestRanges, RendererWithRangeCanBeRenderedAgain)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Observed<std::vector<char>> vec{{'A', 'B', 'C', 'D'}};
+        const Nui::ElementRenderer view =
+            body{reference = parent}(range(vec), [](long long, auto const& element) -> Nui::ElementRenderer {
+                return div{}(std::string{element});
+            });
+        render(view);
+        render(view);
+        EXPECT_EQ(vec.readerContextCount(), 1u);
+
+        vec.erase(vec.begin());
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, parent);
+
+        vec.insert(vec.begin(), 'X');
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, parent);
+    }
+
+    TEST_F(TestRanges, RendererWithRangeThatIsShownTwiceDoesNotRepeatRows)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val lastParent;
+        Observed<std::vector<char>> vec{{'A', 'B', 'C'}};
+        const Nui::ElementRenderer view =
+            div{reference = lastParent}(range(vec), [](long long, auto const& element) -> Nui::ElementRenderer {
+                return div{}(std::string{element});
+            });
+        render(body{}(view, view));
+
+        vec.push_back('D');
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, lastParent);
+
+        vec.erase(vec.begin());
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, lastParent);
+    }
+
+    TEST_F(TestRanges, RangeBeforeAnotherRangeIsUpdatedAfterTheOtherOneWasRenderedAnew)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val inner;
+        Observed<std::vector<char>> vec{{'A', 'B', 'C', 'D'}};
+        Observed<std::vector<char>> other{{'1', '2'}};
+        const auto renderElement = [](long long, auto const& element) -> Nui::ElementRenderer {
+            return div{}(std::string{element});
+        };
+        render(body{}(range(other).before(div{reference = inner}(range(vec), renderElement)), renderElement));
+
+        other = std::vector<char>{'3'};
+        globalEventContext.executeActiveEventsImmediately();
+
+        vec.erase(vec.begin());
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(vec, inner);
+    }
+
     TEST_F(TestRanges, CanUseUnorderedMapForRange)
     {
         Nui::val parent;

@@ -113,9 +113,11 @@ namespace Nui::Detail
         {
             return *ownContext_;
         }
-        std::shared_ptr<RangeEventContext> const& ownContextPtr() const
+        /// The same renderer can be rendered again. Attached twice, the context would track every change twice.
+        void attachOwnContext(auto const& valueRange)
         {
-            return ownContext_;
+            if (attachedTo_.expired())
+                attachedTo_ = valueRange.attachReaderContext(ownContext_);
         }
         /// The children that render the rows, without the elements before and after them.
         long renderedRowCount(auto const& parent) const
@@ -263,6 +265,8 @@ namespace Nui::Detail
             if (!inBounds)
                 fullRangeUpdate(parent, true);
 
+            // The event of another element with the same renderer would render the changes again.
+            ownContext().reset();
             return KeepRange;
         }
 
@@ -274,7 +278,7 @@ namespace Nui::Detail
             auto* valueRange = getValueRange(valueRangeHolder);
             if (valueRange)
             {
-                attachedTo_ = valueRange->attachReaderContext(this->ownContextPtr());
+                this->attachOwnContext(*valueRange);
                 const auto eventId = Nui::globalEventContext.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {
@@ -322,7 +326,7 @@ namespace Nui::Detail
             auto* valueRange = getValueRange(valueRangeHolder);
             if (valueRange)
             {
-                attachedTo_ = valueRange->attachReaderContext(this->ownContextPtr());
+                this->attachOwnContext(*valueRange);
                 const auto eventId = Nui::globalEventContext.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {
