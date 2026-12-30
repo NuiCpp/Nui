@@ -462,17 +462,21 @@ namespace Nui::Tests
         }
 
         bool show = true;
+        const auto token = std::make_shared<int>();
         Observed<std::vector<int>> rows{std::vector<int>{1}};
         render(body{}(range(rows), [&](long long, int) -> Nui::ElementRenderer {
-            if (show)
-                return div{tabIndex = shown}();
-            return div{}();
+            if (!show)
+                return div{}();
+            return div{tabIndex = observe(shown).generate([token](int value) {
+                return value;
+            })}();
         }));
-        EXPECT_EQ(shown.attachedEventCount(), 1);
+        EXPECT_GT(token.use_count(), 1);
 
         show = false;
         rows[0] = 2;
         globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(token.use_count(), 1);
         shown = 1;
         context.executeActiveEventsImmediately();
         EXPECT_EQ(calls, 0);

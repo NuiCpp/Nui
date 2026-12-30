@@ -51,7 +51,7 @@ namespace Nui::Attributes
 
         /**
          * @brief Makes the function that removes the event of an attribute. It does not touch the observed value, which
-         * can be destroyed before the element. The observed value drops the id when it changes the next time.
+         * can be destroyed before the element. The observed value drops the id on a later change.
          */
         inline std::function<void()> makeEventRemover(EventContext const& context, EventContext::EventIdType eventId)
         {
