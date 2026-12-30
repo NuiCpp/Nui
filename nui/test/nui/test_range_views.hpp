@@ -122,4 +122,52 @@ namespace Nui::Tests
         rows.pop_back();
         EXPECT_EQ(renderedBySync(), 0);
     }
+
+    TEST_F(TestRangeViews, ContainerThatIsGoneAfterAMoveIsNotRendered)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Nui::val vectorParent;
+        Nui::val listParent;
+        std::optional<Observed<std::vector<int>>> rows{std::in_place, std::vector<int>{1, 2}};
+        std::optional<Observed<std::list<int>>> list{std::in_place, std::list<int>{1, 2}};
+        render(
+            body{}(
+                div{reference = vectorParent}(range(*rows), renderRow),
+                div{reference = listParent}(range(*list), renderRow)));
+
+        // For example a vector of components that grows.
+        Observed<std::vector<int>> movedRows{std::move(*rows)};
+        Observed<std::list<int>> movedList{std::move(*list)};
+        rows.reset();
+        list.reset();
+        globalEventContext.executeActiveEventsImmediately();
+        movedRows.push_back(3);
+        movedList.push_back(3);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownRows(vectorParent), "1|2|");
+        EXPECT_EQ(shownRows(listParent), "1|2|");
+    }
+
+    TEST_F(TestRangeViews, ElementOfAMovedContainerShowsWhatIsLeftInIt)
+    {
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Observed<std::vector<int>> rows{std::vector<int>{1, 2}};
+        render(body{reference = parent}(range(rows), renderRow));
+
+        Observed<std::vector<int>> other{std::move(rows)};
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownRows(parent), "");
+
+        rows = std::vector<int>{3, 4};
+        globalEventContext.executeActiveEventsImmediately();
+        other = std::move(rows);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownRows(parent), "");
+    }
 }
