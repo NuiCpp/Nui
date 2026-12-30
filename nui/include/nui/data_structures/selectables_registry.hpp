@@ -320,10 +320,11 @@ namespace Nui
                 return end();
 
             // Destroyed last, because its destructor may erase other items.
-            const auto removed = std::exchange(p->item, std::nullopt);
+            auto removed = std::exchange(p->item, std::nullopt);
             // Selected items are already taken out of the count.
             if (removed)
                 --itemCount_;
+            keepWhileRunning(removed);
 
             auto result = condense();
             return {result, items_.begin(), items_.end()};
@@ -423,6 +424,8 @@ namespace Nui
             }
             // Destroyed last, because their destructors may erase other items.
             const auto finished = std::exchange(selected_, {});
+            const auto erased = std::exchange(erasedWhileRunning_, {});
+            running_ = nullptr;
             condense();
             return result;
         }
@@ -458,7 +461,8 @@ namespace Nui
                 }
                 return true;
             }
-            selected_.erase(iter);
+            auto removed = selected_.extract(iter);
+            keepWhileRunning(removed.value().item);
             if (selected_.empty())
                 condense();
             return false;
@@ -469,6 +473,7 @@ namespace Nui
             // Destroyed last, because their destructors may erase other items.
             const auto items = std::exchange(items_, {});
             const auto selected = std::exchange(selected_, {});
+            const auto erased = std::exchange(erasedWhileRunning_, {});
             itemCount_ = 0;
             id_ = 0;
         }
@@ -678,6 +683,13 @@ namespace Nui
         }
 
       private:
+        // The destructor of an erased item may run deselectAll, which cannot happen inside of another deselectAll.
+        void keepWhileRunning(std::optional<T>& item)
+        {
+            if (running_ != nullptr && item)
+                erasedWhileRunning_.push_back(std::move(*item));
+        }
+
         typename ItemContainerType::iterator findItem(IdType id)
         {
             const auto p =
@@ -726,5 +738,7 @@ namespace Nui
         // The item whose callback deselectAll is calling, and whether that callback erased it.
         ItemWithId const* running_{nullptr};
         bool runningErased_{false};
+        // Items that were erased by the callbacks of deselectAll, destroyed when it is done.
+        std::vector<T> erasedWhileRunning_{};
     };
 }

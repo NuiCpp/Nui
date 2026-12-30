@@ -580,4 +580,42 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
         EXPECT_EQ(token.use_count(), usesWithoutRows);
     }
+
+    TEST_F(TestEvents, ComponentCanUpdateThePageWhenItIsDestroyedWithItsElement)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        struct Component
+        {
+            Observed<std::string> name{"component"};
+            ~Component()
+            {
+                globalEventContext.executeActiveEventsImmediately();
+            }
+        };
+
+        Nui::val parent;
+        Observed<bool> show{true};
+        render(
+            body{reference = parent}(
+                div{}(
+                    observe(show),
+                    [](bool visible) -> Nui::ElementRenderer {
+                        if (!visible)
+                            return div{}();
+                        auto component = std::make_shared<Component>();
+                        return div{class_ = observe(component->name).generate([component](std::string const& name) {
+                            return name;
+                        })}();
+                    }),
+                div{}(observe(show), [](bool visible) -> std::string {
+                    return visible ? "visible" : "hidden";
+                })));
+
+        show = false;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(parent["children"][1]["textContent"].as<std::string>(), "hidden");
+    }
 }
