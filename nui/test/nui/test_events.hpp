@@ -334,6 +334,24 @@ namespace Nui::Tests
         EXPECT_EQ(obs.value(), 50);
     }
 
+    TEST_F(TestEvents, SmartListenIsNotCalledWhenItIsRemovedAfterTheChange)
+    {
+        Observed<int> obs;
+        int calls = 0;
+        auto holder = std::make_unique<ListenRemover<Observed<int>>>(smartListen(obs, [&calls](int) {
+            ++calls;
+        }));
+        listen(obs, [&holder](int) {
+            holder.reset();
+        });
+
+        obs = 1;
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(holder, nullptr);
+        EXPECT_EQ(calls, 0);
+    }
+
     TEST_F(TestEvents, SmartListenHolderCanBeDisarmed)
     {
         Observed<int> obs;
