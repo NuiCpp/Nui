@@ -132,6 +132,8 @@ namespace Nui::Detail
         std::size_t renderedBeforeCount_{0};
         std::size_t renderedAfterCount_{0};
         std::shared_ptr<RangeEventContext> ownContext_{std::make_shared<RangeEventContext>()};
+        /// Expires with the observed container that the context is attached to.
+        std::weak_ptr<void> attachedTo_{};
 
       private:
         ObservedAddMutableReference_t<ObservedType> valueRange_;
@@ -148,6 +150,7 @@ namespace Nui::Detail
         using BasicObservedRenderer<RangeT, GeneratorT>::elementRenderer_;
         using BasicObservedRenderer<RangeT, GeneratorT>::fullRangeUpdate;
         using BasicObservedRenderer<RangeT, GeneratorT>::getValueRange;
+        using BasicObservedRenderer<RangeT, GeneratorT>::attachedTo_;
         using BasicObservedRenderer<RangeT, GeneratorT>::ownContext;
         using BasicObservedRenderer<RangeT, GeneratorT>::before_;
         using BasicObservedRenderer<RangeT, GeneratorT>::after_;
@@ -226,8 +229,9 @@ namespace Nui::Detail
 
         bool updateChildren(bool initial) override
         {
+            // The events of a moved container also belong to the one it was moved to, which can live longer.
             auto parent = weakMaterialized_.lock();
-            if (!parent)
+            if (!parent || attachedTo_.expired())
                 return InvalidateRange;
 
             auto valueRangeHolder = CommonHoldToken<RangeT>{};
@@ -270,7 +274,7 @@ namespace Nui::Detail
             auto* valueRange = getValueRange(valueRangeHolder);
             if (valueRange)
             {
-                valueRange->attachReaderContext(this->ownContextPtr());
+                attachedTo_ = valueRange->attachReaderContext(this->ownContextPtr());
                 const auto eventId = Nui::globalEventContext.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {
@@ -298,11 +302,13 @@ namespace Nui::Detail
         using BasicObservedRenderer<RangeT, GeneratorT>::elementRenderer_;
         using BasicObservedRenderer<RangeT, GeneratorT>::fullRangeUpdate;
         using BasicObservedRenderer<RangeT, GeneratorT>::getValueRange;
+        using BasicObservedRenderer<RangeT, GeneratorT>::attachedTo_;
 
         bool updateChildren(bool) override
         {
+            // The events of a moved container also belong to the one it was moved to, which can live longer.
             auto parent = weakMaterialized_.lock();
-            if (!parent)
+            if (!parent || attachedTo_.expired())
                 return InvalidateRange;
 
             fullRangeUpdate(parent, true /* force always */);
@@ -316,7 +322,7 @@ namespace Nui::Detail
             auto* valueRange = getValueRange(valueRangeHolder);
             if (valueRange)
             {
-                valueRange->attachReaderContext(this->ownContextPtr());
+                attachedTo_ = valueRange->attachReaderContext(this->ownContextPtr());
                 const auto eventId = Nui::globalEventContext.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {

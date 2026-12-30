@@ -1222,7 +1222,8 @@ namespace Nui
         {
             return contained_;
         }
-        void attachReaderContext(std::shared_ptr<RangeEventContext> const& ctx) const
+        /// @return Expires when this container is destroyed.
+        std::weak_ptr<void> attachReaderContext(std::shared_ptr<RangeEventContext> const& ctx) const
         {
             if (!readerContexts_)
             {
@@ -1230,6 +1231,7 @@ namespace Nui
                 afterEffectId_ = registerAfterEffect();
             }
             readerContexts_->emplace_back(ctx);
+            return readerContexts_;
         }
 
         std::size_t readerContextCount() const
@@ -1519,10 +1521,10 @@ namespace Nui
         using ObservedContainer<std::set<Parameters...>, Tags>::operator->;
         using observed_type = std::set<Parameters...>;
 
-        void attachReaderContext(std::shared_ptr<RangeEventContext> const& ctx) const
+        std::weak_ptr<void> attachReaderContext(std::shared_ptr<RangeEventContext> const& ctx) const
         {
-            ObservedContainer<std::set<Parameters...>, Tags>::attachReaderContext(ctx);
             ctx->setDisableOptimizations(true);
+            return ObservedContainer<std::set<Parameters...>, Tags>::attachReaderContext(ctx);
         }
 
         Observed<std::set<Parameters...>, Tags>& operator=(std::set<Parameters...> const& contained)
@@ -1546,10 +1548,10 @@ namespace Nui
         using ObservedContainer<std::list<Parameters...>, Tags>::operator->;
         using observed_type = std::list<Parameters...>;
 
-        void attachReaderContext(std::shared_ptr<RangeEventContext> const& ctx) const
+        std::weak_ptr<void> attachReaderContext(std::shared_ptr<RangeEventContext> const& ctx) const
         {
-            ObservedContainer<std::list<Parameters...>, Tags>::attachReaderContext(ctx);
             ctx->setDisableOptimizations(true);
+            return ObservedContainer<std::list<Parameters...>, Tags>::attachReaderContext(ctx);
         }
 
         Observed<std::list<Parameters...>, Tags>& operator=(std::list<Parameters...> const& contained)
