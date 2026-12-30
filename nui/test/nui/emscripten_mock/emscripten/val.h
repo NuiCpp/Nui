@@ -146,6 +146,8 @@ namespace emscripten
             auto fn = [key](Nui::Tests::Engine::Value const& value) {
                 if (value.type() == Nui::Tests::Engine::Value::Type::Object)
                     return value.template as<Nui::Tests::Engine::Object const&>().reference(key);
+                else if (value.type() == Nui::Tests::Engine::Value::Type::Function && std::string{key} == "opcall")
+                    return std::make_shared<Nui::Tests::Engine::ReferenceType>(value.instanceCounter());
                 else
                     throw std::runtime_error{"val::operator[]: value is not an object"};
             };
@@ -252,6 +254,8 @@ namespace emscripten
 #endif
             if (name == nullptr)
                 return Nui::Tests::Engine::globalObject.reference("globalThis");
+            if (!Nui::Tests::Engine::globalObject.has(name))
+                return val{};
             return Nui::Tests::Engine::globalObject.reference(name);
         }
 
@@ -331,7 +335,7 @@ namespace emscripten
         }
 
         template <typename... List>
-        val new_(List&&... args)
+        val new_(List&&... args) const
         {
 #ifdef NUI_TEST_DEBUG_PRINT
             std::cout << "val::new_()\n";
@@ -414,6 +418,9 @@ namespace emscripten
 
         bool isUndefined() const
         {
+            // default constructed, refers to no value
+            if (*referenced_value_ < 0)
+                return true;
             return withValueDo([](auto& value) {
                 return value.type() == Nui::Tests::Engine::Value::Type::Undefined;
             });
