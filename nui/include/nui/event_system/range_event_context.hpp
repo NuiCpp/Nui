@@ -313,6 +313,12 @@ namespace Nui
             fullRangeUpdate_ = requireFullRangeUpdate;
             operationType_ = RangeOperationType::Keep;
         }
+        /// Everything is rendered, also the pending inserts that eraseNotify cut out for the erase that follows.
+        void onFullRangeUpdateDone()
+        {
+            reset();
+            nextEraseOverride_ = std::nullopt;
+        }
         bool isInDefaultState() const
         {
             return trackedRanges_.empty() && operationType_ == RangeOperationType::Keep;

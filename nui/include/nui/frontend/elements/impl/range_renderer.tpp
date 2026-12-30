@@ -95,7 +95,7 @@ namespace Nui::Detail
                 long long counter = 0;
                 for (auto& element : valueRange->value())
                     elementRenderer_(counter++, element)(*parent, Renderer{.type = RendererType::Append});
-                ownContext().reset();
+                ownContext().onFullRangeUpdateDone();
 
                 const auto childCountBeforeAfter = parent->childCount();
                 if (!after_.empty())
