@@ -782,4 +782,40 @@ namespace Nui::Tests
         }
         EXPECT_EQ(destroyed, 10);
     }
+
+    TEST_F(TestSelectablesRegistry, ErasedItemsAreDestroyedAfterAllCallbacks)
+    {
+        int destroyed = 0;
+        SelectablesRegistry<std::shared_ptr<void>> items;
+        const auto append = [&]() {
+            return items.append(std::shared_ptr<void>{nullptr, [&items, &destroyed](void*) {
+                                                          ++destroyed;
+                                                          items.deselectAll([](auto const&) {
+                                                              return true;
+                                                          });
+                                                      }});
+        };
+        const auto first = append();
+        const auto selected = append();
+        const auto notSelected = append();
+        items.select(first);
+        items.select(selected);
+
+        int calls = 0;
+        items.deselectAll([&](auto const&) {
+            ++calls;
+            for (auto const id : {selected, notSelected})
+            {
+                items.deselect(id, [](auto const&) {
+                    return false;
+                });
+                items.erase(id);
+            }
+            EXPECT_EQ(destroyed, 0);
+            return true;
+        });
+        EXPECT_EQ(calls, 1);
+        EXPECT_EQ(destroyed, 2);
+        EXPECT_EQ(items.size(), 1);
+    }
 }
