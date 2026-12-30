@@ -637,4 +637,80 @@ namespace Nui::Tests
         ASSERT_NE(items[kept].value, nullptr);
         EXPECT_EQ(*items[kept].value, 42);
     }
+
+    TEST_F(TestSelectablesRegistry, ItemErasedByItsOwnCallbackIsNotReinserted)
+    {
+        SelectablesRegistry<std::string> items;
+        const auto erased = items.append("erased");
+        const auto kept = items.append("kept");
+        items.select(erased);
+        items.select(kept);
+
+        std::vector<std::string> called;
+        const auto reinserted = items.deselectAll([&](auto const& item) {
+            called.push_back(item.item.value());
+            if (item.id == erased)
+            {
+                items.deselect(erased, [](auto const&) {
+                    return false;
+                });
+                items.erase(erased);
+            }
+            called.push_back(item.item.value());
+            return true;
+        });
+
+        EXPECT_EQ(called, (std::vector<std::string>{"erased", "erased", "kept", "kept"}));
+        EXPECT_EQ(reinserted, 1);
+        EXPECT_EQ(items.size(), 1);
+        EXPECT_EQ(items[kept], "kept");
+    }
+
+    TEST_F(TestSelectablesRegistry, FinishedItemsCanEraseOtherItemsWhenTheyAreDestroyed)
+    {
+        SelectablesRegistry<std::shared_ptr<void>> items;
+        std::vector<SelectablesRegistry<std::shared_ptr<void>>::IdType> others;
+        const auto eraseOther = [&items, &others](void*) {
+            const auto id = others.back();
+            others.pop_back();
+            items.deselect(id, [](auto const&) {
+                return false;
+            });
+            items.erase(id);
+        };
+        constexpr int count = 10;
+        for (int i = 0; i != count; ++i)
+        {
+            items.select(items.append(std::shared_ptr<void>{nullptr, eraseOther}));
+            others.push_back(items.append(std::shared_ptr<void>{}));
+        }
+
+        items.deselectAll([](auto const&) {
+            return false;
+        });
+        EXPECT_TRUE(others.empty());
+        EXPECT_EQ(items.size(), 0);
+    }
+
+    TEST_F(TestSelectablesRegistry, ItemsCanEraseOtherItemsWhenTheRegistryIsCleared)
+    {
+        SelectablesRegistry<std::shared_ptr<void>> items;
+        int destroyed = 0;
+        for (int i = 0; i != 10; ++i)
+        {
+            const auto id = items.append(std::shared_ptr<void>{nullptr, [&items, &destroyed](void*) {
+                                                                   ++destroyed;
+                                                                   items.deselect(0, [](auto const&) {
+                                                                       return false;
+                                                                   });
+                                                                   items.erase(0);
+                                                               }});
+            if (i % 2 == 0)
+                items.select(id);
+        }
+
+        items.clear();
+        EXPECT_EQ(destroyed, 10);
+        EXPECT_EQ(items.size(), 0);
+    }
 }

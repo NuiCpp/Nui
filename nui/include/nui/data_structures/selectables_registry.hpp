@@ -396,7 +396,10 @@ namespace Nui
             for (auto const& selected : selected_)
             {
                 auto const id = selected.id;
-                if (callback(selected))
+                running_ = &selected;
+                const auto reinsert = callback(selected);
+                const auto erased = std::exchange(running_, nullptr) == nullptr;
+                if (reinsert && !erased)
                 {
                     auto entry = findItem(id);
                     if (entry != std::end(items_))
@@ -410,7 +413,8 @@ namespace Nui
                     }
                 }
             }
-            selected_.clear();
+            // Destroyed last, because their destructors may erase other items.
+            const auto finished = std::exchange(selected_, {});
             condense();
             return result;
         }
@@ -428,6 +432,13 @@ namespace Nui
             auto const iter = selected_.find(ItemWithId{id, std::nullopt});
             if (iter == std::end(selected_))
                 return false;
+
+            // Erased by its own callback, deselectAll drops it when the callback is done.
+            if (&*iter == running_)
+            {
+                running_ = nullptr;
+                return false;
+            }
 
             if (callback(*iter))
             {
@@ -447,8 +458,9 @@ namespace Nui
 
         void clear()
         {
-            items_.clear();
-            selected_.clear();
+            // Destroyed last, because their destructors may erase other items.
+            const auto items = std::exchange(items_, {});
+            const auto selected = std::exchange(selected_, {});
             itemCount_ = 0;
             id_ = 0;
         }
@@ -703,5 +715,7 @@ namespace Nui
         std::set<ItemWithId> selected_{};
         IdType itemCount_{0};
         IdType id_{0};
+        // The item whose callback deselectAll is calling, null when that callback erased it.
+        ItemWithId const* running_{nullptr};
     };
 }
