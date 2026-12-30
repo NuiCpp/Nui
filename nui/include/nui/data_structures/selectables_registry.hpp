@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nui/concepts.hpp>
+#include <nui/utility/scope_exit.hpp>
 
 #include <vector>
 #include <utility>
@@ -248,7 +249,10 @@ namespace Nui
         SelectablesRegistry(SelectablesRegistry&&) = default;
         SelectablesRegistry& operator=(const SelectablesRegistry&) = default;
         SelectablesRegistry& operator=(SelectablesRegistry&&) = default;
-        ~SelectablesRegistry() = default;
+        ~SelectablesRegistry()
+        {
+            clear();
+        }
 
         /**
          * @brief Append an item to the container.
@@ -393,13 +397,17 @@ namespace Nui
         std::size_t deselectAll(std::invocable<ItemWithId const&> auto const& callback)
         {
             std::size_t result = 0;
+            // Also when a callback throws.
+            const auto resetRunning = ScopeExit{[this]() noexcept {
+                running_ = nullptr;
+            }};
             for (auto const& selected : selected_)
             {
                 auto const id = selected.id;
                 running_ = &selected;
+                runningErased_ = false;
                 const auto reinsert = callback(selected);
-                const auto erased = std::exchange(running_, nullptr) == nullptr;
-                if (reinsert && !erased)
+                if (reinsert && !runningErased_)
                 {
                     auto entry = findItem(id);
                     if (entry != std::end(items_))
@@ -436,7 +444,7 @@ namespace Nui
             // Erased by its own callback, deselectAll drops it when the callback is done.
             if (&*iter == running_)
             {
-                running_ = nullptr;
+                runningErased_ = true;
                 return false;
             }
 
@@ -715,7 +723,8 @@ namespace Nui
         std::set<ItemWithId> selected_{};
         IdType itemCount_{0};
         IdType id_{0};
-        // The item whose callback deselectAll is calling, null when that callback erased it.
+        // The item whose callback deselectAll is calling, and whether that callback erased it.
         ItemWithId const* running_{nullptr};
+        bool runningErased_{false};
     };
 }

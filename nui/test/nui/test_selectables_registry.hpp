@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <set>
@@ -712,5 +713,73 @@ namespace Nui::Tests
         items.clear();
         EXPECT_EQ(destroyed, 10);
         EXPECT_EQ(items.size(), 0);
+    }
+
+    TEST_F(TestSelectablesRegistry, ItemCanBeErasedTwiceByItsOwnCallback)
+    {
+        SelectablesRegistry<std::string> items;
+        const auto id = items.append("erased");
+        items.select(id);
+
+        std::string afterwards;
+        items.deselectAll([&](auto const& item) {
+            for (int i = 0; i != 2; ++i)
+            {
+                items.deselect(id, [](auto const&) {
+                    return false;
+                });
+                items.erase(id);
+            }
+            afterwards = item.item.value();
+            return true;
+        });
+        EXPECT_EQ(afterwards, "erased");
+        EXPECT_EQ(items.size(), 0);
+    }
+
+    TEST_F(TestSelectablesRegistry, ItemCanBeErasedAfterItsCallbackThrew)
+    {
+        SelectablesRegistry<std::string> items;
+        const auto id = items.append("throws");
+        items.select(id);
+        EXPECT_THROW(
+            items.deselectAll([](auto const&) -> bool {
+                throw std::runtime_error{"callback failed"};
+            }),
+            std::runtime_error);
+
+        items.deselect(id, [](auto const&) {
+            return false;
+        });
+        items.erase(id);
+
+        int calls = 0;
+        items.deselectAll([&calls](auto const&) {
+            ++calls;
+            return true;
+        });
+        EXPECT_EQ(calls, 0);
+        EXPECT_EQ(items.size(), 0);
+    }
+
+    TEST_F(TestSelectablesRegistry, ItemsCanEraseOtherItemsWhenTheRegistryIsDestroyed)
+    {
+        int destroyed = 0;
+        {
+            SelectablesRegistry<std::shared_ptr<void>> items;
+            for (int i = 0; i != 10; ++i)
+            {
+                const auto id = items.append(std::shared_ptr<void>{nullptr, [&items, &destroyed](void*) {
+                                                                       ++destroyed;
+                                                                       items.deselect(0, [](auto const&) {
+                                                                           return false;
+                                                                       });
+                                                                       items.erase(0);
+                                                                   }});
+                if (i % 2 == 0)
+                    items.select(id);
+            }
+        }
+        EXPECT_EQ(destroyed, 10);
     }
 }
