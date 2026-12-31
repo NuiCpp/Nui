@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nui/frontend/dom/basic_element.hpp>
+#include <nui/frontend/dom/browser.hpp>
 #include <nui/frontend/elements/impl/html_element.hpp>
 #include <nui/frontend/utility/functions.hpp>
 
@@ -27,7 +28,7 @@ namespace Nui::Dom
 
         void setProperty(std::string_view key, std::string const& value)
         {
-            element_.set(Nui::val{std::string{key}}, Nui::val{value});
+            Browser::setProperty(element_, key, Nui::val{value});
         }
         void setProperty(std::string_view key, std::string_view value)
         {
@@ -42,7 +43,7 @@ namespace Nui::Dom
         }
         void setProperty(std::string_view key, std::invocable<Nui::val> auto&& value)
         {
-            element_.set(Nui::val{std::string{key}}, Nui::bind(value, std::placeholders::_1));
+            Browser::setProperty(element_, key, Nui::bind(value, std::placeholders::_1));
         }
         template <typename T>
         void setProperty(std::string_view key, std::optional<T> const& value)
@@ -54,7 +55,7 @@ namespace Nui::Dom
         }
         void setProperty(std::string_view key, bool value)
         {
-            element_.set(Nui::val{std::string{key}}, Nui::val{value});
+            Browser::setProperty(element_, key, Nui::val{value});
         }
         template <typename... List>
         void setProperty(std::string_view key, std::variant<List...> const& variant)
@@ -69,13 +70,13 @@ namespace Nui::Dom
         requires std::integral<T>
         void setProperty(std::string_view key, T value)
         {
-            element_.set(Nui::val{std::string{key}}, Nui::val{static_cast<int>(value)});
+            Browser::setProperty(element_, key, Nui::val{static_cast<int>(value)});
         }
         template <typename T>
         requires std::floating_point<T>
         void setProperty(std::string_view key, T value)
         {
-            element_.set(Nui::val{std::string{key}}, Nui::val{static_cast<double>(value)});
+            Browser::setProperty(element_, key, Nui::val{static_cast<double>(value)});
         }
 
         void addEventListener(std::string_view event, std::invocable<Nui::val> auto&& callback)
@@ -87,11 +88,10 @@ namespace Nui::Dom
         // TODO: more overloads?
         void setAttribute(std::string_view key, std::string const& value)
         {
-            // FIXME: performance, keys are turned to std::string
             if (value.empty())
-                element_.call<Nui::val>("removeAttribute", Nui::val{std::string{key}});
+                Browser::removeAttribute(element_, key);
             else
-                element_.call<Nui::val>("setAttribute", Nui::val{std::string{key}}, Nui::val{value});
+                Browser::setAttribute(element_, key, value);
         }
         void setAttribute(std::string_view key, std::string_view value)
         {
@@ -99,21 +99,21 @@ namespace Nui::Dom
         }
         void setAttribute(std::string_view key, std::invocable<Nui::val> auto&& value)
         {
-            element_.set(Nui::val{std::string{key}}, Nui::bind(value, std::placeholders::_1));
+            Browser::setProperty(element_, key, Nui::bind(value, std::placeholders::_1));
         }
         void setAttribute(std::string_view key, char const* value)
         {
             if (value[0] == '\0')
-                element_.call<Nui::val>("removeAttribute", Nui::val{std::string{key}});
+                Browser::removeAttribute(element_, key);
             else
-                element_.call<Nui::val>("setAttribute", Nui::val{std::string{key}}, Nui::val{std::string{value}});
+                Browser::setAttribute(element_, key, value);
         }
         void setAttribute(std::string_view key, bool value)
         {
             if (value)
-                element_.call<Nui::val>("setAttribute", Nui::val{std::string{key}}, Nui::val{std::string{key}});
+                Browser::setAttribute(element_, key, key);
             else
-                element_.call<Nui::val>("removeAttribute", Nui::val{std::string{key}});
+                Browser::removeAttribute(element_, key);
         }
         template <typename T>
         requires std::integral<T>
@@ -137,7 +137,7 @@ namespace Nui::Dom
             if (value)
                 setAttribute(key, *value);
             else
-                element_.call<Nui::val>("removeAttribute", Nui::val{std::string{key}});
+                Browser::removeAttribute(element_, key);
         }
         template <typename... List>
         void setAttribute(std::string_view key, std::variant<List...> const& variant)

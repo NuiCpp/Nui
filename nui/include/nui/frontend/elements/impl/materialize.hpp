@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nui/frontend/dom/browser.hpp>
 #include <nui/frontend/val.hpp>
 
 #include <type_traits>
@@ -21,7 +22,7 @@ namespace Nui
         inline auto fragmentMaterialize(auto& parent, auto const& htmlElement)
         {
             auto elem = parent.makeElement(htmlElement);
-            parent.val().template call<Nui::val>("appendChild", elem->val());
+            Dom::Browser::appendChild(parent.val(), elem->val());
             return elem;
         }
         /// Inserts new element at the given position of the given parent.

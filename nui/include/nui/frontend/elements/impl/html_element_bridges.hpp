@@ -9,7 +9,7 @@ namespace Nui
     constexpr auto RegularHtmlElementBridge = HtmlElementBridge{
         .createElement =
             +[](HtmlElement const& element) {
-                return Dom::Browser::document().call<Nui::val>("createElement", Nui::val{element.name()});
+                return Dom::Browser::createElement(element.name());
             },
     };
 

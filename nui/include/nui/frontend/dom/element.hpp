@@ -2,6 +2,7 @@
 
 #include <nui/frontend/elements/impl/html_element.hpp>
 #include <nui/event_system/event_context.hpp>
+#include <nui/frontend/dom/browser.hpp>
 #include <nui/frontend/dom/childless_element.hpp>
 #include <nui/utility/tuple_for_each.hpp>
 
@@ -120,7 +121,7 @@ namespace Nui::Dom
         auto appendElement(HtmlElement const& element)
         {
             auto elem = makeElement(element);
-            element_.call<Nui::val>("appendChild", elem->element_);
+            Browser::appendChild(element_, elem->element_);
             if (elem->deferredSetup_)
                 elem->deferredSetup_(element);
             return children_.emplace_back(std::move(elem));
@@ -163,15 +164,15 @@ namespace Nui::Dom
 
         void setTextContent(std::string const& text)
         {
-            element_.set("textContent", text);
+            Browser::setTextContent(element_, text);
         }
         void setTextContent(char const* text)
         {
-            element_.set("textContent", text);
+            Browser::setTextContent(element_, text);
         }
         void setTextContent(std::string_view text)
         {
-            element_.set("textContent", text);
+            Browser::setTextContent(element_, text);
         }
 
         void

@@ -3,6 +3,7 @@
 #include <nui/frontend/val.hpp>
 
 #include <functional>
+#include <string_view>
 
 namespace Nui::Dom::Browser
 {
@@ -11,4 +12,12 @@ namespace Nui::Dom::Browser
 
     /// Makes a JS function that calls the given one. It is deleted once JS no longer uses the JS function.
     Nui::val makeFunction(std::function<void(Nui::val)> function);
+
+    // What every element needs. A JS function for each is a lot faster than the same calls with Nui::val.
+    Nui::val createElement(char const* name);
+    void appendChild(Nui::val const& parent, Nui::val const& child);
+    void setAttribute(Nui::val const& element, std::string_view name, std::string_view value);
+    void removeAttribute(Nui::val const& element, std::string_view name);
+    void setProperty(Nui::val const& element, std::string_view name, Nui::val const& value);
+    void setTextContent(Nui::val const& element, std::string_view text);
 }
