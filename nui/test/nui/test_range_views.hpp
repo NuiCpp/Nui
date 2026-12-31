@@ -188,4 +188,242 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
         EXPECT_EQ(shownRows(parent), rowsOf(*rows));
     }
+
+    // Three elements show two containers that are changed, swapped and moved: one with elements around its rows, one
+    // that is hidden and shown again by the same renderer, and one for the other container.
+    TEST_F(TestRangeViews, RandomChangesOfTwoContainersKeepEveryElementUpToDate)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        std::mt19937 generator{7};
+        const auto pick = [&generator](long low, long high) {
+            return low + static_cast<long>(generator() % static_cast<unsigned long>(high - low + 1));
+        };
+        int next = 0;
+        const auto some = [&](long low, long high) {
+            std::vector<int> rows(static_cast<std::size_t>(pick(low, high)));
+            for (auto& row : rows)
+                row = next++;
+            return rows;
+        };
+
+        for (int round = 0; round != 150 && !HasFailure(); ++round)
+        {
+            Observed<std::vector<int>> first{some(0, 6)};
+            Observed<std::vector<int>> second{some(0, 6)};
+            Observed<bool> isShown{true};
+            Nui::val framed;
+            Nui::val again;
+            Nui::val other;
+            const Nui::ElementRenderer view = div{reference = again}(range(first), renderRow);
+            render(
+                body{}(
+                    div{reference = framed}(range(first).before(div{}("b")).after(div{}("x"), div{}("y")), renderRow),
+                    div{}(
+                        observe(isShown),
+                        [&view](bool shown) -> Nui::ElementRenderer {
+                            return shown ? view : Nui::nil();
+                        }),
+                    div{reference = other}(range(second), renderRow)));
+
+            std::string changes;
+            for (int change = 0; change != 30 && !HasFailure(); ++change)
+            {
+                auto& rows = pick(0, 2) == 0 ? second : first;
+                const auto size = static_cast<long>(rows.size());
+                const auto at = pick(0, size);
+                const auto operation = pick(0, 14);
+                changes += std::to_string(operation) + "@" + std::to_string(at) + "/" + std::to_string(size) + " ";
+                switch (operation)
+                {
+                    case 0:
+                        rows.insert(rows.cbegin() + at, next++);
+                        break;
+                    case 1:
+                    {
+                        const auto incoming = some(1, 3);
+                        rows.insert(rows.cbegin() + at, incoming.begin(), incoming.end());
+                        break;
+                    }
+                    case 2:
+                        rows.insert(rows.cbegin() + at, static_cast<std::size_t>(pick(1, 3)), next++);
+                        break;
+                    case 3:
+                        rows.emplace_back(next++);
+                        break;
+                    case 4:
+                        if (at != size)
+                            rows.erase(rows.cbegin() + at, rows.cbegin() + std::min(size, at + pick(1, 3)));
+                        break;
+                    case 5:
+                        rows.pop_back();
+                        break;
+                    case 6:
+                        if (at != size)
+                            rows[static_cast<std::size_t>(at)] = next++;
+                        break;
+                    case 7:
+                        rows.resize(static_cast<std::size_t>(pick(0, size + 2)));
+                        break;
+                    case 8:
+                        rows = some(0, 6);
+                        break;
+                    case 9:
+                        rows.modify()->push_back(next++);
+                        break;
+                    case 10:
+                        std::swap(first, second);
+                        break;
+                    case 11:
+                    {
+                        const Observed<std::vector<int>> taken{std::move(rows)};
+                        break;
+                    }
+                    case 12:
+                        isShown = !isShown.value();
+                        break;
+                    default:
+                        globalEventContext.executeActiveEventsImmediately();
+                        EXPECT_EQ(shownRows(framed), rowsOf(first, "b|", "x|y|")) << round << ": " << changes;
+                        EXPECT_EQ(shownRows(other), rowsOf(second)) << round << ": " << changes;
+                        if (isShown.value())
+                            EXPECT_EQ(shownRows(again), rowsOf(first)) << round << ": " << changes;
+                        break;
+                }
+            }
+            // The elements use the containers.
+            render(body{}());
+        }
+    }
+
+    TEST_F(TestRangeViews, EventsOfEveryKindOfRangeAreRemovedWithTheirElement)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+
+        const auto token = std::make_shared<int>();
+        const auto cell = [token](long long, int) -> Nui::ElementRenderer {
+            return div{}();
+        };
+        Observed<std::list<int>> list{std::list<int>{1, 2}};
+        std::vector<int> unobserved{1, 2};
+        Observed<int> trigger{0};
+        Observed<std::vector<int>> rows{std::vector<int>{0}};
+        const auto withoutElements = token.use_count();
+        render(body{}(range(rows), [&](long long, int) -> Nui::ElementRenderer {
+            return div{}(div{}(range(list), cell), div{}(range(unobserved, trigger), cell));
+        }));
+
+        rows.clear();
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(token.use_count(), withoutElements);
+    }
+
+    TEST_F(TestRangeViews, RangeShownAgainByAnEraseAfterAChange)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Observed<std::vector<int>> rows{std::vector<int>{1, 2, 3, 4, 5}};
+        Observed<bool> isShown{true};
+        const Nui::ElementRenderer view = div{reference = parent}(range(rows), renderRow);
+        render(body{}(observe(isShown), [&view](bool shown) -> Nui::ElementRenderer {
+            return shown ? view : Nui::nil();
+        }));
+        isShown = false;
+        globalEventContext.executeActiveEventsImmediately();
+
+        rows[0] = 7;
+        isShown = true;
+        rows.erase(rows.cbegin() + 3);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownRows(parent), rowsOf(rows));
+    }
+
+    TEST_F(TestRangeViews, RowIsShownOnceWhenOneOfTwoElementsIsShownAgain)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Nui::val always;
+        Nui::val again;
+        Observed<std::vector<int>> rows{std::vector<int>{1, 2, 3}};
+        Observed<bool> isShown{true};
+        const Nui::ElementRenderer view = div{reference = again}(range(rows), renderRow);
+        render(
+            body{}(
+                div{reference = always}(range(rows), renderRow),
+                div{}(observe(isShown), [&view](bool shown) -> Nui::ElementRenderer {
+                    return shown ? view : Nui::nil();
+                })));
+        isShown = false;
+        globalEventContext.executeActiveEventsImmediately();
+
+        isShown = true;
+        rows.erase(rows.cbegin());
+        rows.push_back(4);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownRows(always), "2|3|4|");
+        EXPECT_EQ(shownRows(again), "2|3|4|");
+    }
+
+    // The update in between destroys the component that the new row is copied from.
+    TEST_F(TestRangeViews, ComponentOfARowCanMoveItsValueToTheEnd)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+
+        struct Component
+        {
+            Observed<std::vector<std::string>>* rows;
+            std::string value;
+            Observed<bool> isOpen{false};
+
+            void moveToEnd()
+            {
+                auto& list = *rows;
+                list.erase(list.begin());
+                list.push_back(value);
+            }
+        };
+
+        const std::string longText(100, 'a');
+        Observed<std::vector<std::string>> rows{std::vector<std::string>{longText, "b"}};
+        Component* first = nullptr;
+        render(body{}(range(rows), [&](long long, std::string const& value) -> Nui::ElementRenderer {
+            const auto component = std::make_shared<Component>(&rows, value);
+            if (first == nullptr)
+                first = component.get();
+            return div{}(observe(component->isOpen), [component](bool) -> Nui::ElementRenderer {
+                return div{}(component->value);
+            });
+        }));
+
+        first->moveToEnd();
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(rows.value(), (std::vector<std::string>{"b", longText}));
+    }
+
+    TEST_F(TestRangeViews, ListenersDoNotSeeAListWithoutTheRowThatIsMoved)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+
+        Observed<std::vector<int>> rows{std::vector<int>{1}};
+        render(body{}(range(rows), renderRow));
+        std::size_t smallest = 1;
+        listen(rows, [&smallest](std::vector<int> const& current) {
+            smallest = std::min(smallest, current.size());
+        });
+
+        rows.erase(rows.begin());
+        rows.push_back(2);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(smallest, 1u);
+    }
 }

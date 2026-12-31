@@ -318,6 +318,11 @@ namespace Nui
         {
             reset();
             nextEraseOverride_ = std::nullopt;
+            ++fullRangeUpdateCount_;
+        }
+        std::size_t fullRangeUpdateCount() const noexcept
+        {
+            return fullRangeUpdateCount_;
         }
         bool isInDefaultState() const
         {
@@ -551,6 +556,7 @@ namespace Nui
         lib_interval_tree::interval_tree<Detail::RangeStateInterval<long>, Detail::IntervalTreeHook> trackedRanges_;
         RangeOperationType operationType_;
         std::optional<Detail::RangeStateInterval<long>> nextEraseOverride_;
+        std::size_t fullRangeUpdateCount_{0};
         bool fullRangeUpdate_;
         bool disableOptimizations_;
     };
