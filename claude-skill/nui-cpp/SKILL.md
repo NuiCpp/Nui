@@ -42,8 +42,12 @@ div{
 **Key rules:**
 - Children go inside `()` after the `{}` attribute block. Always include `()` even if empty.
 - Mix text with other children using `text{"..."}()`, not raw string literals alongside elements.
+- An `Observed` is not a child either: next to other children write `text{myObserved}()`. Only as the
+  single child can it be passed directly, as in `div{}(myObserved)`.
 - Supported named event wrappers: `Nui::WebApi::MouseEvent`, `Nui::WebApi::Event`,
   `Nui::WebApi::KeyboardEvent`, `Nui::WebApi::DragEvent`.
+- `onClick = ...` sets the `onclick` property of the element, so there is one such handler per element.
+  `"click"_event = ...` uses `addEventListener`.
 
 ---
 
@@ -61,21 +65,81 @@ Nui::Observed<std::vector<std::string>> items;
 | Intent | Syntax | Effect |
 |---|---|---|
 | Mutate + track change | `items.push_back("x")` | Queues UI update |
+| Change one element | `items[0] = "x"` | Queues an update of that row |
+| Add or subtract | `count += 2`, `count -= 1`, `++count` | Queues UI update |
+| Assign only if different | `count.assignChecked(5)` | Queues UI update if the value changed |
 | Mutate silently | `items.value().push_back("x")` | No UI update |
-| Full invalidation | `items.modify()` | Full range redraw |
+| Full invalidation, no sync | `items.modify()` | Queues full range redraw |
+| Full invalidation + sync | `items.modifyNow()` | Queues full range redraw AND calls `executeActiveEventsImmediately()` |
 
-Use `.modify()` when changing 50% or more of a vector's elements.
+Use `.modify()` when changing 50% or more of a vector's elements. Use `.modifyNow()` only when you
+specifically need the re-render to happen *right here*. Otherwise prefer `.modify()` and let the
+caller batch.
+
+Both return a proxy that commits when it is destroyed, so changes can be made through it:
+```cpp
+items.modify()->push_back("x");   // one statement
+
+{
+    auto proxy = items.modify();  // several changes, committed at the end of the scope
+    proxy->clear();
+    proxy->push_back("y");
+}
+```
+
+After silent changes through `.value()` call `.modify()`. Later tracked changes only render the rows
+they touch, so the silent ones can stay invisible.
+
+To read elements use `items.value()[0]`. On a non-const `Observed` container, `*items[0]`,
+`items[0].get()` and `items.front()->member` mark the row as changed, even when they only read.
+
+`Observed<std::map>` and `Observed<std::unordered_map>` have no container functions of their own. Change
+them with `.modify()`, for example `map.modify()->emplace("a", 1)`.
 
 ### Flushing updates
 
 Changes are **queued**, not applied immediately.
-- **Inside event handlers** -- flushed automatically at handler end.
-- **Outside event handlers** (timers, async, mousemove) -- call manually:
+- **Inside event handlers** set on elements (`onClick = ...`, `"change"_event = ...`) -- flushed
+  automatically at handler end.
+- **Everywhere else** (timers, RPC and fetch callbacks, functions passed to JS with `Nui::bind`,
+  `smartListen` callbacks) -- call manually:
   ```cpp
-  Nui::globalEventContext.executeActiveEventsImmediately();
+  Nui::globalEventContext.executeActiveEventsImmediately();   // sync() is a shorter alias
   ```
 
-Do **not** copy `Nui::Observed` into temporaries when mutating -- always mutate the original.
+A container can also update the page **earlier**. When different kinds of changes are mixed, for example
+`rows[0] = x; rows.push_back(y);`, the first one is applied before the second is made. That update can
+remove elements and destroy the components they own, so do not pass a change something that only the
+current page content keeps alive.
+
+### Lifetime and ownership
+
+An `Observed` cannot be copied. Elements, attributes, ranges and listeners refer to the object they were
+made for, so it has to outlive them.
+
+**Do not move an `Observed` that is already in use.** Only the contained value is moved. Elements and
+listeners stay with the old object and do not follow the new one. When the owner has to change, use
+`std::shared_ptr<Nui::Observed<T>>` and pass that:
+
+```cpp
+auto shared = std::make_shared<Nui::Observed<std::string>>("hello");
+
+div{class_ = shared}(text{shared}());
+div{}(Nui::observe(shared), [](std::string const& value) -> Nui::ElementRenderer {
+    return span{}(value);
+});
+```
+
+Elements only hold it weakly, so something else has to keep the `shared_ptr`. `div{}(shared)` does not
+compile, use `text{shared}()` or `Nui::observe(shared)`.
+
+### Setter sync policy
+
+Component / widget setters (`void Foo::bar(T value)`) must NOT call
+`Nui::globalEventContext.executeActiveEventsImmediately()` themselves, and must NOT use
+`.modifyNow()` just to force a sync. Assign the `Observed` (or call `.modify()` if you need a
+full-range invalidation) and return. This lets callers batch several setters and pay the
+re-render cost once at the end, instead of per-field.
 
 ---
 
@@ -105,13 +169,18 @@ Nui::listen(myObserved, [](int val) -> bool {
     return true;                  // keep listening
 });
 
-// shared_ptr overload: event is auto-removed when the Observed is destroyed
+// Removing it manually:
+auto const id = Nui::listen(myObserved, [](std::string const&) { /* ... */ });
+myObserved.detachEvent(id);
+myObserved.eventContext().removeEvent(id);
+
+// shared_ptr overload: does not keep the Observed alive, and does nothing once it is destroyed
 auto sharedObs = std::make_shared<Nui::Observed<int>>(0);
 Nui::listen(sharedObs, [](int val) { /* ... */ });
 ```
 
-**Warning:** Do **not** mutate any `Observed` from inside a `listen` callback -- this causes
-infinite recursion. Use `smartListen` instead.
+**Warning:** Do **not** mutate any `Observed` from inside a `listen` callback. It can recurse endlessly,
+stop other updates for good, or use freed memory. Use `smartListen` instead.
 
 ---
 
@@ -119,19 +188,28 @@ infinite recursion. Use `smartListen` instead.
 
 Returns a `ListenRemover` that **automatically deregisters** the listener on destruction.
 The callback is delayed until after all currently-active events have finished, so it is safe
-to mutate other `Observed` values inside the callback.
+to mutate other `Observed` values inside the callback. It receives a copy of the value, and runs once per
+update, not once per assignment.
 
 ```cpp
 // Must store the remover -- discarding it immediately removes the listener!
 auto remover = Nui::smartListen(myObserved, [&otherObs](std::string const& newValue) {
     // Safe to modify other Observed values here:
     otherObs = "derived: " + newValue;
-    Nui::globalEventContext.executeActiveEventsImmediately();  // flush if outside event handler
+    // Always needed here: the callback runs after the update that caused it, also in event handlers.
+    Nui::globalEventContext.executeActiveEventsImmediately();
 });
 ```
 
+**What the callback may change:** other `Observed` values, and also the plain value it listens to, as long
+as it stops at some point. It must **not** change the *container* it listens to. Inserting or erasing can
+apply earlier changes first, which calls the callback before the insertion or erasure is done. Changing the
+same container there invalidates the position that the caller is still using.
+
+Returning `false` has no effect in `smartListen`, only `listen` deregisters that way.
+
 `ListenRemover` is **move-only** (no copy). Store it as a member in the component that owns
-the side-effect:
+the side-effect, declared **after** the `Observed`, which has to outlive it:
 
 ```cpp
 struct MyWidget::Implementation {
@@ -151,28 +229,30 @@ struct MyWidget::Implementation {
 
 ### `smartListen` with `shared_ptr<Observed>`
 
-When the observed value is heap-allocated and may be destroyed independently:
+When the observed value is shared and its other owners may let go of it first:
 
 ```cpp
 auto sharedObs = std::make_shared<Nui::Observed<int>>(0);
-auto remover = Nui::smartListen(sharedObs, [](int val) {
-    // callback fires only while sharedObs is alive
-});
+Nui::ListenRemover<std::shared_ptr<Nui::Observed<int>>> remover =
+    Nui::smartListen(sharedObs, [](int val) { /* ... */ });
 ```
+
+The `ListenRemover` shares the ownership. It keeps the `Observed` alive until it is destroyed, moved from or
+disarmed. `removeEvent()` alone does not release it.
 
 ### Manual cleanup with `ListenRemover`
 
 ```cpp
 remover.removeEvent();   // detach now (also called by destructor)
-remover.disarm();        // prevent destructor from removing (ownership transfer)
+remover.disarm();        // never remove it: the listener stays registered
 ```
 
 ### Quick reference
 
 | API | Returns | Safe to mutate Observed? | Lifetime managed by |
 |---|---|---|---|
-| `Nui::listen(obs, fn)` | `EventIdType` | ❌ causes recursion | caller |
-| `Nui::smartListen(obs, fn)` | `ListenRemover` (nodiscard) | ✅ delayed execution | `ListenRemover` RAII |
+| `Nui::listen(obs, fn)` | `EventIdType` | ❌ never | caller |
+| `Nui::smartListen(obs, fn)` | `ListenRemover` (nodiscard) | ✅ delayed execution, but not the container listened to | `ListenRemover` RAII |
 
 ---
 
@@ -223,11 +303,50 @@ paired immediately with its renderer lambda.
 ```cpp
 div{}(
     Nui::range(items),
-    [](long long /*index - must be long long, not auto*/, auto const& item) -> Nui::ElementRenderer {
+    [](long long /*index*/, auto const& item) -> Nui::ElementRenderer {
         return span{}(item);
     }
 )
 ```
+
+A named renderer is copied into the range. One that cannot be copied has to be moved in:
+```cpp
+auto row = [cache = std::make_unique<Cache>()](long long, auto const& item) -> Nui::ElementRenderer {
+    return span{}(item);
+};
+div{}(Nui::range(items), std::move(row))
+```
+
+### What can be ranged over
+
+| Argument | Reacts to |
+|---|---|
+| `Nui::range(observedContainer)` | Changes of the container. `std::vector`, `std::deque` and `std::string` only render changed rows, `std::list`, `std::set` and maps render all rows again |
+| `Nui::range(sharedPtrToObserved)` | Same. Held weakly, so keep the `shared_ptr` alive while the range is shown |
+| `Nui::range(container, observedA, ...)` | Changes of the given `Observed` values, which render all rows again. The container has to outlive the range |
+| `Nui::range(container)` | Nothing. A temporary is moved into the range, anything else has to outlive it |
+
+### Rows that contain `Observed` members
+
+Elements refer to the `Observed` members of a row by address. If the rows are stored by value, that address
+changes when a `std::vector` grows or when a row before it is erased. The page then shows the wrong values or
+uses freed memory. Hold such rows by `std::shared_ptr`:
+```cpp
+struct Row { Nui::Observed<std::string> name; };
+
+Nui::Observed<std::vector<Row>> bad;                    // unsafe if `name` is shown
+Nui::Observed<std::vector<std::shared_ptr<Row>>> good;  // safe
+```
+
+### One element per renderer
+
+An `Nui::ElementRenderer` that contains a range can be rendered again, but not be shown twice at the same
+time. Only the element rendered last is updated:
+```cpp
+Nui::ElementRenderer list = div{}(Nui::range(items), row);
+body{}(list, list);   // wrong: the first one never updates
+```
+Build one renderer per place. Two separate `Nui::range(items)` over the same container are fine.
 
 ### Range with before/after siblings
 Use `.before()` / `.after()` instead of placing elements outside the range:
@@ -289,14 +408,15 @@ div{}(
 **Important limitation:** Do **not** use fragments with observed/reactive logic. Because
 fragments are removed and reinserted as a unit on change, and the rerender is deferred,
 their contents end up appended to the back of the parent rather than staying in place.
-Keep fragments to simple, static structural groupings only.
+Keep fragments to simple, static structural groupings only. `Nui::range` cannot be used directly in a
+fragment at all, give it an element of its own.
 
 ---
 
 ## WebAPI Event Wrappers
 
 All typed event classes (MouseEvent, KeyboardEvent, etc.) extend `Nui::ValWrapper`, which
-is a lightweight, non-owning view over a `Nui::val`. Construction is cheap -- no data is
+is a lightweight wrapper around a `Nui::val`. Construction is cheap -- no data is
 copied; all property accessors read directly from the underlying JS object.
 
 ```cpp
@@ -329,6 +449,9 @@ div{
 | `nui/frontend/api/keyboard_event.hpp` | `Nui::WebApi::KeyboardEvent` | `onKeyDown/Up/Press` |
 | `nui/frontend/api/drag_event.hpp` | `Nui::WebApi::DragEvent` | `onDrag`, `onDrop`, etc. |
 | `nui/frontend/api/ui_event.hpp` | `Nui::WebApi::UiEvent` | base of mouse/keyboard events |
+
+`DragEvent` extends `UiEvent`, not `MouseEvent`. It only adds `dataTransfer()`, so read coordinates and
+modifier keys through `event.val()["clientX"]` and so on.
 
 All wrappers have a `.val()` accessor returning the raw `Nui::val` for any property not
 directly exposed.
@@ -374,9 +497,10 @@ Nui::val arr = Nui::convertToVal(nums);
 std::map<std::string, int> m = {{"x", 1}, {"y", 2}};
 Nui::val obj = Nui::convertToVal(m);
 
-// Boost-described struct becomes a JS object with matching property names
-BOOST_DESCRIBE_STRUCT(MyPoint, (), (x, y))
+// Boost-described struct becomes a JS object with matching property names.
+// The macro goes after the struct, in the same namespace.
 struct MyPoint { double x; double y; };
+BOOST_DESCRIBE_STRUCT(MyPoint, (), (x, y))
 Nui::val pt = Nui::convertToVal(MyPoint{1.0, 2.0}); // {x: 1.0, y: 2.0}
 
 // Pass to JS function
@@ -387,9 +511,16 @@ Nui::val::global("someJsFunction").call<void>("call",
 Nui::val undef = Nui::convertToVal(std::monostate{});
 ```
 
+**64-bit integers** (`long long`, `std::int64_t`, `std::uint64_t`) become an object
+`{_u64_hi, _u64_lo}`, not a JS number. That is meant for `convertFromVal` and RPC. When other JS code reads
+the value, cast it to `double` or `int` first.
+
 ### `convertFromVal` -- JS to C++
 
-Mirror of the above; writes into an existing object by reference.
+Writes into an existing object by reference. Handles: fundamental types including 64-bit integers (as a
+number or in the form above), `std::string`, `std::filesystem::path`, `std::vector`,
+`std::unordered_map<std::string, T>`, `std::pair`, `std::optional`, `Nui::Observed<T>`, `Nui::val`, and
+boost-described types. There is no overload for `std::map`, `std::variant` or smart pointers.
 
 ```cpp
 Nui::val jsObj = /* ... from event or fetch response ... */;
@@ -491,11 +622,12 @@ Nui::ElementRenderer MyWidget::operator()()
 
     return div{}(
         button{
-            onClick = [this](Nui::val) {
-                impl_->status = "clicked!";
+            // Not [this]: the component can be moved, its implementation stays where it is.
+            onClick = [impl = impl_.get()](Nui::val) {
+                impl->status = "clicked!";
             }
         }("Click me"),
-        impl_->status
+        text{impl_->status}()
     );
 }
 ```
@@ -515,13 +647,25 @@ in the source.
 #include <nui/frontend/element_renderer.hpp>
 #include <nui/frontend/state_transformer.hpp>
 #include <nui/frontend/attributes/impl/attribute.hpp>  // Nui::Attribute
+#include <nui/frontend/elements/span.hpp>
 #include <functional>
 #include <vector>
 
 namespace MyComponents
 {
-    // Reification strategies are defined in the source, forward-declared here.
-    namespace Detail { struct LabelReify; }
+    // Reification strategies are defined in the header: the StateTransformer needs the complete type,
+    // and the code that makes the options instantiates reify.
+    namespace Detail
+    {
+        struct LabelReify {
+            using type = Nui::ElementRenderer;
+
+            // Plain value, Observed<T> or combinator: span{}(...) accepts all of them.
+            static type reify(Nui::StateTransformerBase const&, auto& state) {
+                return Nui::Elements::span{}(state);
+            }
+        };
+    }
 
     struct MyButtonOptions {
         // StateTransformer lets the caller pass a plain value, Observed<T>, or combinator.
@@ -542,25 +686,6 @@ namespace MyComponents
 
 namespace MyComponents
 {
-    namespace Detail
-    {
-        struct LabelReify {
-            using type = Nui::ElementRenderer;
-
-            // Plain value:
-            static type reify(Nui::StateTransformerBase const&, std::string const& value) {
-                using namespace Nui::Elements;
-                return span{}(value);
-            }
-
-            // Observed<T> or combinator (auto& catches both):
-            static type reify(Nui::StateTransformerBase const&, auto& observed) {
-                using namespace Nui::Elements;
-                return span{}(observed);
-            }
-        };
-    }
-
     Nui::ElementRenderer myButton(MyButtonOptions options)
     {
         using namespace Nui::Elements;
@@ -568,12 +693,12 @@ namespace MyComponents
 
         auto [labelElement] = options.label.reify();
 
-        return button{
-            std::move(options.attributes),
-            onClick = [cb = std::move(options.onClick)](Nui::val) {
-                if (cb) cb();
-            }
-        }(std::move(labelElement));
+        // An element takes either single attributes or one vector, not both.
+        options.attributes.push_back(onClick = [cb = std::move(options.onClick)](Nui::val) {
+            if (cb) cb();
+        });
+
+        return button{std::move(options.attributes)}(std::move(labelElement));
     }
 }
 ```
@@ -582,7 +707,7 @@ namespace MyComponents
 ```cpp
 myButton({ .label = std::string{"Click me"} });          // plain value
 myButton({ .label = myObserved });                       // Observed<T>& -- must outlive component
-myButton({ .label = sharedObserved });                   // shared_ptr<Observed<T>>
+myButton({ .label = sharedObserved });                   // shared_ptr<Observed<T>> -- keep a copy, see below
 myButton({ .label = weakObserved });                     // weak_ptr<Observed<T>>
 myButton({ .label = Nui::observe(a, b).generate(...)});  // combinator
 ```
@@ -600,22 +725,29 @@ one output (an attribute, a child element, a text node, etc.).
 
 ### Reification strategy shape
 ```cpp
-struct MyReify {
+struct ColorReify {
     using type = Nui::Attribute;  // or Nui::ElementRenderer, std::string, etc.
 
-    // Overload for plain (non-observed) value:
-    static type reify(Nui::StateTransformerBase const&, std::string const& value) {
-        return Nui::Attributes::style = fmt::format("color: {};", value);
-    }
+    static type reify(Nui::StateTransformerBase const&, auto& state) {
+        using Nui::Attributes::style;
+        auto const toStyle = [](std::string const& color) { return fmt::format("color: {};", color); };
 
-    // Overload for Observed<T> and combinators (auto& catches both):
-    static type reify(Nui::StateTransformerBase const&, auto& observed) {
-        return Nui::Attributes::style = Nui::observe(observed).generate(
-            [](auto const& v) { return fmt::format("color: {};", v); }
-        );
+        if constexpr (Nui::IsObserved<decltype(state)>)
+            return style = Nui::observe(state).generate(toStyle);
+        else if constexpr (Nui::IsObservedValueCombinatorWithGenerator<decltype(state)>)
+            return style = state.regenerate(toStyle);   // applied to the output of the generator
+        else
+            return style = toStyle(state);              // plain value
     }
 };
 ```
+
+Tell the cases apart with `if constexpr`, not with a second overload for `std::string const&`. A plain value
+is passed as a non-const reference, so `auto&` is the better match and the other overload is never called.
+Shared and weak pointers arrive as the `Observed` they point to.
+
+**Lifetime:** what `reify` returns refers to the `Observed` directly, also when the transformer was made from
+a `shared_ptr`. The caller has to keep the `Observed` alive for as long as the element is shown.
 
 ### Calling `.reify()` -- structured bindings
 ```cpp
@@ -629,10 +761,12 @@ auto [bgAttr, inputElement] = options.value.reify(); // two strategies
 options.value.assign(newValue, Nui::ChangePolicy::Tracked);   // triggers UI update
 options.value.assign(newValue, Nui::ChangePolicy::Untracked); // silent, no UI update
 ```
+The type of `newValue` must be exactly the type of the state, it is not converted. For a combinator `assign`
+does nothing.
 
 ### Reading the current value
 ```cpp
-auto current = options.value.template value<std::string>();
+auto current = options.value.value<std::string>();   // throws std::bad_any_cast for another type
 ```
 
 ---
@@ -654,7 +788,7 @@ input{
 
 // Later:
 if (auto el = ref->lock(); el)
-    el->val().call<void>("click", someEvent);
+    el->val().call<void>("click");
 ```
 
 ---
@@ -686,6 +820,65 @@ Nui::val::global("window").call<void>(
 ```
 
 For larger JS needs, put the code in a separate `.js` file loaded at startup.
+
+---
+
+## Conditional Attributes
+
+**`bool`** already does this: `true` sets the attribute, `false` **omits it entirely**. The same goes for an
+`Nui::Observed<bool>` and for a generator that returns `bool`.
+
+```cpp
+input{
+    type = "checkbox",
+    disabled = locked,                                            // plain bool
+}()
+
+button{
+    disabled = Nui::observe(name).generate([](std::string const& value) {
+        return value.empty();
+    }),
+}("Save")
+```
+
+Attributes that need the words `true` and `false`, such as the `aria-*` ones, need a string, because `false`
+would remove them.
+
+**`std::optional<T>`** is for any other attribute that is only sometimes present. `std::nullopt` omits it,
+an engaged optional sets it to the contained value. It also works inside an `Observed` or a generator.
+
+```cpp
+// aria-expanded present on directories, absent on leaves.
+const std::optional<std::string> aria =
+    isDir ? std::optional<std::string>{expanded ? "true" : "false"} : std::nullopt;
+
+div{ "aria-expanded"_attr = aria, role = "treeitem" }(...)
+```
+
+An **empty string** omits the attribute as well.
+
+Prefer this over two render branches when only one attribute differs.
+
+---
+
+## Typed Event Wrappers on Handlers
+
+Event attributes (`onClick`, `onMouseDown`, `"click"_event`, etc.) accept a callback that takes a `Nui::val`,
+one of the typed event wrappers (`Nui::WebApi::MouseEvent`, `Nui::WebApi::Event`, ...), or nothing. The typed
+form works for any single-parameter callable whose argument is explicitly constructible from `Nui::val`, so
+also for your own classes derived from `Nui::ValWrapper`.
+
+```cpp
+// All compile:
+onClick = []()                                { /* ... */ }
+onClick = [](Nui::val event)                  { /* ... */ }
+onClick = [](Nui::WebApi::MouseEvent event)   { event.stopPropagation(); /* ... */ }
+```
+
+A generic lambda (`[](auto event)`) receives a plain `Nui::val`.
+
+**Required include:** include the header for the wrapper type you use (e.g.
+`<nui/frontend/api/mouse_event.hpp>`), the attribute headers do not bring it along.
 
 ---
 
@@ -728,13 +921,17 @@ For larger JS needs, put the code in a separate `.js` file loaded at startup.
 #include <nui/frontend/api/mouse_event.hpp>                // Nui::WebApi::MouseEvent
 #include <nui/frontend/api/keyboard_event.hpp>             // Nui::WebApi::KeyboardEvent
 #include <nui/frontend/api/drag_event.hpp>                 // Nui::WebApi::DragEvent
-#include <nui/frontend/api/timer.hpp>                      // JS timers
-#include <nui/frontend/api/fetch.hpp>                      // fetch API
+#include <nui/frontend/api/timer.hpp>                      // Nui::setInterval/setTimeout, run by the backend
+#include <nui/frontend/api/throttle.hpp>                   // Nui::throttle, run by the backend
+#include <nui/frontend/api/fetch.hpp>                      // Nui::WebApi::fetch, done by the backend
 #include <nui/frontend/api/console.hpp>                    // Nui::WebApi::Console::log/error
 
 // Utilities
 #include <nui/frontend/utility/functions.hpp>              // Nui::bind
 #include <nui/frontend/utility/val_conversion.hpp>         // convertToVal / convertFromVal
+#include <nui/frontend/utility/stabilize.hpp>              // Nui::stabilize: keep an element across rerenders
+#include <nui/frontend/utility/delocalized.hpp>            // Nui::Delocalized: move an element between slots
+#include <nui/frontend/utility/body_portal.hpp>            // Nui::BodyPortal: render into document.body
 #include <nui/frontend/dom/reference.hpp>                  // Nui::Dom::BasicElement
 #include <nui/frontend/val.hpp>                            // Nui::val (= emscripten::val)
 #include <nui/frontend/val_wrapper.hpp>                    // Nui::ValWrapper (base of event types)
@@ -756,13 +953,16 @@ For larger JS needs, put the code in a separate `.js` file loaded at startup.
 ## Common Pitfalls
 
 1. **Forgetting `()`** -- every element needs a child list, even if empty: `div{}()` not `div{}`.
-2. **`long long` index in range** -- the index parameter must be `long long`, not `auto` or `int`.
+2. **`long long` index in range** -- declare the index parameter as `long long`. `int` narrows it, and with `auto` its type differs between calls.
 3. **Elements before/after `Nui::range`** -- not allowed; use `.before()` / `.after()`.
 4. **`Nui::observe(...)` not alone** -- the observe+renderer pair must be the sole logical child.
-5. **Forgetting `executeActiveEventsImmediately()`** -- in async/timer code, UI won't update without it.
+5. **Forgetting `executeActiveEventsImmediately()`** -- in async/timer code and in `smartListen` callbacks, UI won't update without it.
 6. **Global name conflicts** -- `div`, `span`, `label` clash with global names; add explicit `using Nui::Elements::div;` etc.
-7. **Copying `Observed` when mutating** -- always mutate the original instance.
+7. **Moving an `Observed` that is in use** -- elements and listeners stay with the old object. Use `std::shared_ptr<Observed<T>>` when the owner has to change.
 8. **Dangling ref in `StateTransformer(Observed<T>&)`** -- the observed must outlive the transformer.
 9. **Heavy includes in headers** -- keep `elements.hpp` / `attributes.hpp` out of component headers; put them in sources.
 10. **Fragments with reactive logic** -- fragments are removed and reinserted as a unit; deferred rerenders will append their contents to the back. Use only for static structure.
 11. **Discarding `ListenRemover`** -- `smartListen` is marked `[[nodiscard]]`. Discarding the returned `ListenRemover` immediately removes the listener. Always store it as a member or local that outlives the subscription.
+12. **Rows with `Observed` members stored by value** -- hold them by `std::shared_ptr`, otherwise growing or erasing moves them away from their elements.
+13. **Showing one range renderer twice** -- only the last element updates. Build a renderer per place.
+14. **Changing a container in its own `smartListen`** -- invalidates the position the caller is still using. Change something else instead.
