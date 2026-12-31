@@ -78,11 +78,14 @@ namespace Nui::Dom
         Element& operator=(Element const&) = delete;
         Element& operator=(Element&&) = delete;
 
+        /// The nodes of the children leave the page together with the node of this element, unless they were moved
+        /// somewhere else.
         ~Element() override
         {
-            clearChildren();
-            clearEvents();
+            // Removing a focused node calls its blur handler, which may use everything that is destroyed below.
             destroy_(element_);
+            dropChildren();
+            clearEvents();
         }
 
         static std::shared_ptr<Element> makeElement(HtmlElement const& element)
@@ -306,6 +309,14 @@ namespace Nui::Dom
         }
 
       private:
+        /// Destroys the children, but leaves their nodes in the node of this element.
+        void dropChildren()
+        {
+            for (auto const& child : children_)
+                child->destroy_ = Detail::doNotDestroy;
+            children_.clear();
+        }
+
         void clearEvents()
         {
             if (unsetup_)
@@ -319,17 +330,19 @@ namespace Nui::Dom
 
         void replaceElementImpl(HtmlElement const& element)
         {
-            clearChildren();
-            clearEvents();
-
 #ifndef NDEBUG
             if (element_.isUndefined())
                 throw std::runtime_error("Element is undefined");
 #endif
 
             auto replacement = createElement(element);
+            // Same order as in the destructor, because of blur handlers.
             element_.call<Nui::val>("replaceWith", replacement);
+            dropChildren();
+            clearEvents();
             element_ = std::move(replacement);
+            // The replaced node may have belonged to a stabilized element, this one does not.
+            destroy_ = Detail::destroyByRemove;
             setup(element);
             if (deferredSetup_)
                 deferredSetup_(element);
