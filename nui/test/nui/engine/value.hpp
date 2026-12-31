@@ -149,7 +149,7 @@ namespace Nui::Tests::Engine
             if constexpr (std::is_integral_v<T> || std::is_floating_point_v<T>)
             {
                 if (isInteger_ && type_ == Type::Number)
-                    return std::any_cast<T>(std::any_cast<long long>(value_));
+                    return static_cast<T>(std::any_cast<long long>(value_));
             }
             return std::any_cast<T>(value_);
         }

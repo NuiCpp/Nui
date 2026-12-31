@@ -167,13 +167,24 @@ namespace Nui::Tests::Engine
                             value["parentNode"].call<void>("removeChild", value);
 
                         value.set("parentNode", self);
-                        auto& children = self["children"].template as<Array&>();
-                        auto it = std::find(children.begin(), children.end(), referenceNode.handle());
-                        if (it != children.end())
-                            children.insert(it, value.handle());
+                        auto const insertInto = [&](Array& container) {
+                            auto it = std::find(container.begin(), container.end(), referenceNode.handle());
+                            if (it != container.end())
+                                container.insert(it, value.handle());
+                        };
+                        insertInto(self["children"].template as<Array&>());
+                        insertInto(self["childNodes"].template as<Array&>());
                         return Nui::val::undefined();
                     },
                 });
+            elem.set("replaceChildren", Function{[self = elem]() -> Nui::val {
+                         auto& nodes = self["childNodes"].template as<Array&>();
+                         for (auto const& node : nodes)
+                             allValues[*node] = nullptr;
+                         nodes.clearUndefinedAndNull();
+                         self["children"].template as<Array&>().clearUndefinedAndNull();
+                         return Nui::val::undefined();
+                     }});
             return elem;
         }
 

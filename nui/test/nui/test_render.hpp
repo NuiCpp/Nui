@@ -1185,6 +1185,67 @@ namespace Nui::Tests
         EXPECT_EQ(body["children"]["length"].as<long long>(), 0);
     }
 
+    TEST_F(TestRender, ClearingAListDoesNotRemoveItsRowsOneByOne)
+    {
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Observed<std::vector<std::string>> rows{std::vector<std::string>{"a", "b", "c", "d", "e"}};
+        Nui::val lastRow;
+        int removals = 0;
+
+        render(div{}(range(rows), [&lastRow](long long, std::string const& row) -> Nui::ElementRenderer {
+            return div{id = row, reference = lastRow}();
+        }));
+        countRemovals(lastRow, removals);
+
+        rows.clear();
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(removals, 0);
+        EXPECT_EQ(Nui::val::global("document")["body"]["children"]["length"].as<long long>(), 0);
+
+        rows = std::vector<std::string>{"f", "g"};
+        globalEventContext.executeActiveEventsImmediately();
+
+        ASSERT_EQ(Nui::val::global("document")["body"]["children"]["length"].as<long long>(), 2);
+        EXPECT_EQ(Nui::val::global("document")["body"]["children"][1]["attributes"]["id"].as<std::string>(), "g");
+    }
+
+    TEST_F(TestRender, StableElementStaysWhenItsSiblingsAreRenderedAgain)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::span;
+        using namespace Nui::Attributes;
+
+        StableElement stable;
+        Observed<std::vector<std::string>> rows{std::vector<std::string>{"a", "stable", "b", "c", "d", "e"}};
+
+        render(div{}(range(rows), [&stable](long long, std::string const& row) -> Nui::ElementRenderer {
+            if (row == "stable")
+                return stabilize(stable, span{}());
+            return div{id = row}();
+        }));
+
+        const auto countStable = []() {
+            auto children = Nui::val::global("document")["body"]["children"];
+            long long count = 0;
+            for (long long i = 0, end = children["length"].as<long long>(); i != end; ++i)
+                count += children[i]["tagName"].as<std::string>() == "span" ? 1 : 0;
+            return count;
+        };
+        ASSERT_EQ(countStable(), 1);
+
+        // The slot of the stable element only exists until the rows are rendered again.
+        for (int i = 0; i != 3; ++i)
+        {
+            rows.modify();
+            globalEventContext.executeActiveEventsImmediately();
+            EXPECT_EQ(countStable(), 1);
+            EXPECT_EQ(Nui::val::global("document")["body"]["children"]["length"].as<long long>(), 6);
+        }
+    }
+
     TEST_F(TestRender, RemovedReactiveFragmentIsReleasedWhenItsEventIsCleanedUp)
     {
         using Nui::Elements::div;
