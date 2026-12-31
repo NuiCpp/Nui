@@ -424,7 +424,11 @@ namespace Nui
     requires Fundamental<T>
     Nui::val convertToVal(T value)
     {
-        return Nui::val{value};
+        // long and std::size_t with 64 bit memory, they would become a BigInt.
+        if constexpr (std::is_integral_v<T> && sizeof(T) > sizeof(std::int32_t))
+            return Nui::val{static_cast<double>(value)};
+        else
+            return Nui::val{value};
     }
 
     /**
