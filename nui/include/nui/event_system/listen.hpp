@@ -181,6 +181,10 @@ namespace Nui
      * delays the execution of onEvent until after all currently active events have been executed, allowing you to
      * safely cause changes to observed values within onEvent without causing infinite recursion.
      *
+     * Do not change the observed container that is listened to. Inserting or erasing can apply earlier changes first,
+     * which calls onEvent before the insertion or erasure is done. Changing the same container there invalidates the
+     * iterator or position that the caller is still using.
+     *
      * @tparam ValueT The type of the contained observed value.
      * @tparam FunctionT The type of the onEvent function. Needs to be of signature that accepts the observed value
      * contents as an argument.
@@ -209,6 +213,10 @@ namespace Nui
      * @brief Similar to listen but returns a ListenRemover that automatically removes the event on destruction. It also
      * delays the execution of onEvent until after all currently active events have been executed, allowing you to
      * safely cause changes to observed values within onEvent without causing infinite recursion.
+     *
+     * Do not change the observed container that is listened to. Inserting or erasing can apply earlier changes first,
+     * which calls onEvent before the insertion or erasure is done. Changing the same container there invalidates the
+     * iterator or position that the caller is still using.
      *
      * @tparam ValueT The type of the contained observed value.
      * @tparam FunctionT The type of the onEvent function. Needs to be of signature that accepts the observed value
