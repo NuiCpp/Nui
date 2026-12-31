@@ -280,6 +280,11 @@ namespace Nui::Dom
         }
         auto erase(iterator first, iterator last)
         {
+            if (first == begin() && last == end())
+            {
+                clearChildren();
+                return end();
+            }
             return children_.erase(first, last);
         }
 
