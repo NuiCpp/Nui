@@ -27,6 +27,24 @@ namespace Nui
 {
     class HtmlElement;
 
+    namespace Detail
+    {
+        /// Moves the values into a vector, an initializer list would copy them.
+        template <typename T, typename... Args>
+        std::vector<T> makeVector(Args&&... args)
+        {
+            if constexpr ((std::convertible_to<Args, T> && ...))
+            {
+                std::vector<T> result;
+                result.reserve(sizeof...(Args));
+                (result.emplace_back(std::forward<Args>(args)), ...);
+                return result;
+            }
+            else
+                return std::vector<T>{std::forward<Args>(args)...};
+        }
+    }
+
     //----------------------------------------------------------------------------------------------
     // Workaround Helper Classes for Linkage Bug in WASM-LD.
     //----------------------------------------------------------------------------------------------
@@ -80,7 +98,7 @@ namespace Nui
         HtmlElement(char const* name, HtmlElementBridge const* bridge, T&&... attributes)
             : name_{name}
             , bridge_{bridge}
-            , attributes_{std::forward<T>(attributes)...}
+            , attributes_{Detail::makeVector<Attribute>(std::forward<T>(attributes)...)}
         {}
 
         HtmlElement clone() const
@@ -92,7 +110,7 @@ namespace Nui
         template <typename... ObservedValues, Traits::Callable GeneratorT>
         auto reactiveRender(ObservedValueCombinator<ObservedValues...> observedValues, GeneratorT&& elementRenderer) &&
         {
-            return [self = this->clone(),
+            return [self = std::move(*this),
                     observedValues = std::move(observedValues),
                     elementRenderer =
                         std::forward<GeneratorT>(elementRenderer)](auto& parentElement, Renderer const& gen) {
@@ -215,7 +233,7 @@ namespace Nui
         auto rangeRender(RangeType&& valueRange, GeneratorT&& elementRenderer) &&
         {
             using RowRenderer = std::decay_t<GeneratorT>;
-            return [self = this->clone(),
+            return [self = std::move(*this),
                     rangeRenderer = std::make_shared<
                         Detail::RangeRenderer<std::decay_t<RangeType>, RowRenderer, RangeType::isRandomAccess>>(
                         std::forward<RangeType>(valueRange).underlying(),
@@ -242,13 +260,13 @@ namespace Nui
         {
             return std::function<std::shared_ptr<Dom::Element>(Dom::Element&, Renderer const&)>{
                 ChildrenRenderer<HtmlElement>{
-                    this->clone(),
-                    std::vector<std::function<std::shared_ptr<Dom::Element>(Dom::Element&, Renderer const&)>>{
-                        std::forward<ElementT>(elements)...}}};
+                    std::move(*this),
+                    Detail::makeVector<std::function<std::shared_ptr<Dom::Element>(Dom::Element&, Renderer const&)>>(
+                        std::forward<ElementT>(elements)...)}};
 
             // Unknown Linkage BUG in wasm-ld :(
             // return
-            //     [self = this->clone(),
+            //     [self = std::move(*this),
             //      children = std::vector<std::function<std::shared_ptr<Dom::Element>(Dom::Element&, Renderer
             //      const&)>>{
             //          std::forward<ElementT>(elements)...}](auto& parentElement, Renderer const& gen) {
@@ -259,13 +277,13 @@ namespace Nui
         }
 
         // Trivial case:
-        auto operator()() const&&
+        auto operator()() &&
         {
             return std::function<std::shared_ptr<Dom::Element>(Dom::Element&, Renderer const&)>{
-                TrivialRenderer<HtmlElement>{this->clone()}};
+                TrivialRenderer<HtmlElement>{std::move(*this)}};
 
             // Unknown Linkage BUG in wasm-ld :(
-            // return [self = this->clone()](auto& parentElement, Renderer const& gen) {
+            // return [self = std::move(*this)](auto& parentElement, Renderer const& gen) {
             //     return renderElement(gen, parentElement, self);
             // };
         }
@@ -275,23 +293,23 @@ namespace Nui
         requires std::same_as<std::decay_t<T>, std::string>
         auto operator()(T&& text) &&
         {
-            return [self = this->clone(), text = std::forward<T>(text)](auto& parentElement, Renderer const& gen) {
+            return [self = std::move(*this), text = std::forward<T>(text)](auto& parentElement, Renderer const& gen) {
                 auto materialized = renderElement(gen, parentElement, self);
                 materialized->setTextContent(text);
                 return materialized;
             };
         }
-        auto operator()(std::string_view view) const&&
+        auto operator()(std::string_view view) &&
         {
-            return [self = this->clone(), view](auto& parentElement, Renderer const& gen) {
+            return [self = std::move(*this), view](auto& parentElement, Renderer const& gen) {
                 auto materialized = renderElement(gen, parentElement, self);
                 materialized->setTextContent(view);
                 return materialized;
             };
         }
-        auto operator()(char const* text) const&&
+        auto operator()(char const* text) &&
         {
-            return [self = this->clone(), text](auto& parentElement, Renderer const& gen) {
+            return [self = std::move(*this), text](auto& parentElement, Renderer const& gen) {
                 auto materialized = renderElement(gen, parentElement, self);
                 materialized->setTextContent(text);
                 return materialized;
@@ -301,7 +319,7 @@ namespace Nui
         requires Fundamental<T>
         auto operator()(T fundamental) &&
         {
-            return [self = this->clone(), fundamental](auto& parentElement, Renderer const& gen) {
+            return [self = std::move(*this), fundamental](auto& parentElement, Renderer const& gen) {
                 auto materialized = renderElement(gen, parentElement, self);
                 materialized->setTextContent(std::to_string(fundamental));
                 return materialized;
@@ -313,7 +331,7 @@ namespace Nui
         requires InvocableReturns<GeneratorT, std::string>
         auto operator()(GeneratorT&& textGenerator) &&
         {
-            return [self = this->clone(),
+            return [self = std::move(*this),
                     textGenerator = std::forward<GeneratorT>(textGenerator)](auto& parentElement, Renderer const& gen) {
                 auto materialized = renderElement(gen, parentElement, self);
                 materialized->setTextContent(textGenerator());
@@ -324,7 +342,7 @@ namespace Nui
         requires(!InvocableReturns<GeneratorT, std::string>)
         auto operator()(GeneratorT&& elementRenderer) &&
         {
-            return [self = this->clone(), elementRenderer = std::forward<GeneratorT>(elementRenderer)](
+            return [self = std::move(*this), elementRenderer = std::forward<GeneratorT>(elementRenderer)](
                        auto& parentElement, Renderer const& gen) {
                 auto materialized = renderElement(gen, parentElement, self);
                 elementRenderer()(*materialized, Renderer{.type = RendererType::Append});
@@ -335,7 +353,7 @@ namespace Nui
         requires InvocableReturns<GeneratorT, std::string>
         auto operator()(GeneratorT&& elementRenderer) &&
         {
-            return [self = this->clone(), elementRenderer = std::forward<GeneratorT>(elementRenderer)](
+            return [self = std::move(*this), elementRenderer = std::forward<GeneratorT>(elementRenderer)](
                        auto& parentElement, Renderer const& gen) {
                 auto materialized = renderElement(gen, parentElement, self);
                 materialized->setTextContent(elementRenderer(*materialized, Renderer{.type = RendererType::Append}));
@@ -372,7 +390,7 @@ namespace Nui
         auto operator()(UnoptimizedRange<IteratorT, ObservedT...>&& unoptimizedRange, GeneratorT&& elementRenderer) &&
         {
             using RowRenderer = std::decay_t<GeneratorT>;
-            return [self = this->clone(),
+            return [self = std::move(*this),
                     rangeRenderer =
                         std::make_shared<Detail::UnoptimizedRangeRenderer<IteratorT, RowRenderer, ObservedT...>>(
                             std::move(unoptimizedRange), std::forward<GeneratorT>(elementRenderer))](
