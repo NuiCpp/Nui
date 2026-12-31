@@ -352,6 +352,60 @@ namespace Nui::Tests
         EXPECT_EQ(calls, 0);
     }
 
+    TEST_F(TestEvents, SmartListenWorksWithSharedObserved)
+    {
+        const auto obs = std::make_shared<Observed<int>>();
+        int calledWith = 0;
+
+        {
+            const auto holder = smartListen(obs, [&calledWith](int value) {
+                calledWith = value;
+            });
+
+            *obs = 1;
+            globalEventContext.executeActiveEventsImmediately();
+            EXPECT_EQ(calledWith, 1);
+        }
+
+        *obs = 2;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(calledWith, 1);
+    }
+
+    TEST_F(TestEvents, SmartListenOfSharedObservedIsNotCalledWhenItIsRemovedAfterTheChange)
+    {
+        using Holder = ListenRemover<std::shared_ptr<Observed<int>>>;
+
+        const auto obs = std::make_shared<Observed<int>>();
+        int calls = 0;
+        auto holder = std::make_unique<Holder>(smartListen(obs, [&calls](int) {
+            ++calls;
+        }));
+        listen(obs, [&holder](int) {
+            holder.reset();
+        });
+
+        *obs = 1;
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(holder, nullptr);
+        EXPECT_EQ(calls, 0);
+    }
+
+    TEST_F(TestEvents, DisarmedSmartListenDoesNotKeepSharedObservedAlive)
+    {
+        auto obs = std::make_shared<Observed<int>>();
+        const std::weak_ptr<Observed<int>> weak{obs};
+
+        {
+            auto holder = smartListen(obs, [](int) {});
+            holder.disarm();
+        }
+
+        obs.reset();
+        EXPECT_TRUE(weak.expired());
+    }
+
     TEST_F(TestEvents, SmartListenHolderCanBeDisarmed)
     {
         Observed<int> obs;
