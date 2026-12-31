@@ -111,7 +111,7 @@ namespace emscripten
                 return *this;
             else
                 return withValueDo([](auto&& value) -> T {
-                    return value.template as<T>();
+                    return std::move(value).template as<T>();
                 });
         }
 

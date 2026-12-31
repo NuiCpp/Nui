@@ -7,6 +7,7 @@
 
 #include <nui/frontend/val.hpp>
 
+#include <algorithm>
 #include <concepts>
 #include <string>
 #include <vector>
@@ -34,7 +35,7 @@ namespace Nui::Dom
             else
                 val.call<void>("remove");
         }
-        static void doNotDestroy(Nui::val&)
+        inline void doNotDestroy(Nui::val&)
         {}
     }
 
@@ -284,7 +285,13 @@ namespace Nui::Dom
 
         void clearChildren()
         {
-            children_.clear();
+            if (hasOnlyNodesOfChildren())
+            {
+                element_.call<void>("replaceChildren");
+                dropChildren();
+            }
+            else
+                children_.clear();
         }
 
         /// @brief Sets the event that renders the children, it is removed together with this element.
@@ -309,6 +316,21 @@ namespace Nui::Dom
         }
 
       private:
+        /// The nodes of stabilized elements and of fragments have to stay when the children are cleared.
+        bool hasOnlyNodesOfChildren() const
+        {
+            // Asking for the number of nodes takes longer than removing a few of them.
+            constexpr std::size_t fewChildren = 4;
+            return children_.size() > fewChildren &&
+                std::none_of(
+                       children_.begin(),
+                       children_.end(),
+                       [](auto const& child) {
+                           return child->destroy_ == Detail::doNotDestroy;
+                       }) &&
+                element_["childNodes"]["length"].as<std::size_t>() == children_.size();
+        }
+
         /// Destroys the children, but leaves their nodes in the node of this element.
         void dropChildren()
         {
