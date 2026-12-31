@@ -1,5 +1,7 @@
 #include <nui/frontend/dom/browser.hpp>
 
+#include <utility>
+
 namespace Nui::Dom::Browser
 {
     Nui::val const& document()
@@ -8,5 +10,10 @@ namespace Nui::Dom::Browser
         static Nui::val document;
         document = Nui::val::global("document");
         return document;
+    }
+
+    Nui::val makeFunction(std::function<void(Nui::val)> function)
+    {
+        return Nui::val{std::move(function)};
     }
 }
