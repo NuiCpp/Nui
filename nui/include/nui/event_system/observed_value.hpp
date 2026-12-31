@@ -39,63 +39,15 @@ namespace Nui
         {}
         virtual ~ObservedBase() = default;
         ObservedBase(ObservedBase const&) = delete;
+        /// Events are made for a specific observed value, only the contained value is moved.
         ObservedBase(ObservedBase&& other) noexcept
             : eventContext_{other.eventContext_}
             , attachedEvents_{}
             , attachedOneshotEvents_{}
-        {
-            // events are outside the value logic of the observed class. the contained value is moved, but the events
-            // are merged.
-            try
-            {
-                attachedEvents_.reserve(attachedEvents_.size() + other.attachedEvents_.size());
-                attachedOneshotEvents_.reserve(attachedOneshotEvents_.size() + other.attachedOneshotEvents_.size());
-
-                for (auto& event : other.attachedEvents_)
-                {
-                    // Dont want to lose the move if event becomes non trivial
-                    // NOLINTNEXTLINE(performance-move-const-arg, hicpp-move-const-arg)
-                    attachedEvents_.push_back(std::move(event));
-                }
-                for (auto& event : other.attachedOneshotEvents_)
-                {
-                    // Dont want to lose the move if event becomes non trivial
-                    // NOLINTNEXTLINE(performance-move-const-arg, hicpp-move-const-arg)
-                    attachedOneshotEvents_.push_back(std::move(event));
-                }
-            }
-            catch (...)
-            {
-                std::terminate();
-            }
-        }
+        {}
         ObservedBase& operator=(ObservedBase const&) = delete;
-        ObservedBase& operator=(ObservedBase&& other) noexcept
+        ObservedBase& operator=(ObservedBase&&) noexcept
         {
-            eventContext_ = other.eventContext_;
-            try
-            {
-                attachedEvents_.reserve(attachedEvents_.size() + other.attachedEvents_.size());
-                attachedOneshotEvents_.reserve(attachedOneshotEvents_.size() + other.attachedOneshotEvents_.size());
-
-                for (auto& event : other.attachedEvents_)
-                {
-                    // Dont want to lose the move if event becomes non trivial
-                    // NOLINTNEXTLINE(performance-move-const-arg, hicpp-move-const-arg)
-                    attachedEvents_.push_back(std::move(event));
-                }
-                for (auto& event : other.attachedOneshotEvents_)
-                {
-                    // Dont want to lose the move if event becomes non trivial
-                    // NOLINTNEXTLINE(performance-move-const-arg, hicpp-move-const-arg)
-                    attachedOneshotEvents_.push_back(std::move(event));
-                }
-            }
-            catch (...)
-            {
-                std::terminate();
-            }
-
             return *this;
         }
 
@@ -280,7 +232,7 @@ namespace Nui
             : ObservedBase{std::move(other)}
             , contained_{std::move(other.contained_)}
         {
-            update();
+            other.update();
         };
         ModifiableObserved& operator=(const ModifiableObserved&) = delete;
         ModifiableObserved& operator=(ModifiableObserved&& other) noexcept
@@ -290,6 +242,7 @@ namespace Nui
                 ObservedBase::operator=(std::move(other));
                 contained_ = std::move(other.contained_);
                 update();
+                other.update();
             }
             return *this;
         };

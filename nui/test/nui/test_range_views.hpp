@@ -50,6 +50,74 @@ namespace Nui::Tests
         }
     };
 
+    TEST_F(TestRangeViews, SwappingDoesNotMultiplyTheEvents)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+
+        Observed<std::vector<int>> first{std::vector<int>{1}};
+        Observed<std::vector<int>> second{std::vector<int>{2}};
+        render(body{}(div{}(range(first), renderRow), div{}(range(second), renderRow)));
+
+        for (int i = 0; i != 10; ++i)
+            std::swap(first, second);
+        EXPECT_EQ(first.attachedEventCount(), 1u);
+        EXPECT_EQ(second.attachedEventCount(), 1u);
+    }
+
+    TEST_F(TestRangeViews, ObservedValuesKeepTheirOwnEventsWhenTheyAreMoved)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        std::vector<Observed<int>> values;
+        for (int i = 0; i != 10; ++i)
+            values.emplace_back(9 - i);
+        int updates = 0;
+        std::vector<Nui::ElementRenderer> elements;
+        for (auto& value : values)
+        {
+            elements.push_back(div{id = observe(value).generate([&updates, &value]() {
+                ++updates;
+                return std::to_string(value.value());
+            })}());
+        }
+        render(body{}(range(std::as_const(elements)), [](long long, auto const& element) -> Nui::ElementRenderer {
+            return element;
+        }));
+
+        std::sort(values.begin(), values.end(), [](auto const& left, auto const& right) {
+            return left.value() < right.value();
+        });
+        globalEventContext.executeActiveEventsImmediately();
+        for (auto const& value : values)
+            EXPECT_EQ(value.attachedEventCount(), 1u);
+
+        updates = 0;
+        values[3] = 42;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(updates, 1);
+    }
+
+    TEST_F(TestRangeViews, MovedToObservedDoesNotUpdateTheElementOfTheOldOne)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        auto old = std::make_unique<Observed<int>>(1);
+        render(body{}(div{id = *old}()));
+        Observed<int> current{std::move(*old)};
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(current.attachedEventCount(), 0u);
+        old.reset();
+        current = 2;
+        // Reads freed memory when the event was copied, only a sanitizer notices.
+        globalEventContext.executeActiveEventsImmediately();
+    }
+
     TEST_F(TestRangeViews, EraseIsNotForgottenWhenAListenerAssignsBeforeIt)
     {
         using Nui::Elements::body;
