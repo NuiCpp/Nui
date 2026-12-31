@@ -64,6 +64,6 @@ namespace Nui::WebApi
 
     void DataTransfer::setDragImage(Nui::val imgElement, long xOffset, long yOffset) const
     {
-        val_.call<void>("setDragImage", std::move(imgElement), xOffset, yOffset);
+        val_.call<void>("setDragImage", std::move(imgElement), static_cast<int>(xOffset), static_cast<int>(yOffset));
     }
 }
