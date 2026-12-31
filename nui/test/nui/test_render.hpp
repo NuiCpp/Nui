@@ -5,6 +5,7 @@
 #include "common_test_fixture.hpp"
 #include "engine/global_object.hpp"
 #include "engine/document.hpp"
+#include "engine/function.hpp"
 
 #include <nui/frontend/elements.hpp>
 #include <nui/frontend/attributes.hpp>
@@ -21,7 +22,17 @@ namespace Nui::Tests
     using namespace Engine;
 
     class TestRender : public CommonTestFixture
-    {};
+    {
+      protected:
+        /// Counts how often the node is removed by itself.
+        static void countRemovals(Nui::val node, int& removals)
+        {
+            node.set("remove", Function{[&removals, remove = node["remove"]]() mutable -> Nui::val {
+                         ++removals;
+                         return remove();
+                     }});
+        }
+    };
 
     TEST_F(TestRender, CanRenderBasicDiv)
     {
@@ -1034,6 +1045,144 @@ namespace Nui::Tests
         globalEventContext.cleanInvalidEvents();
 
         EXPECT_TRUE(weakToken.expired());
+    }
+
+    TEST_F(TestRender, OnlyTheOutermostNodeOfARemovedElementIsRemoved)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::span;
+        using namespace Nui::Attributes;
+
+        Observed<bool> isShown{true};
+        Nui::val outer;
+        Nui::val inner;
+        int outerRemovals = 0;
+        int innerRemovals = 0;
+
+        render(div{}(observe(isShown), [&](bool shown) -> Nui::ElementRenderer {
+            if (!shown)
+                return nil();
+            return div{reference = outer}(div{}(span{reference = inner}()));
+        }));
+        countRemovals(outer, outerRemovals);
+        countRemovals(inner, innerRemovals);
+
+        isShown = false;
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(outerRemovals, 1);
+        EXPECT_EQ(innerRemovals, 0);
+        EXPECT_EQ(Nui::val::global("document")["body"]["children"]["length"].as<long long>(), 0);
+    }
+
+    TEST_F(TestRender, ChildrenOfAReplacedElementAreNotRemovedOneByOne)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::span;
+        using namespace Nui::Attributes;
+
+        Observed<std::vector<std::string>> rows{std::vector<std::string>{"a", "b"}};
+        Nui::val cell;
+        int removals = 0;
+
+        render(div{}(range(rows), [&cell](long long, std::string const& row) -> Nui::ElementRenderer {
+            return div{id = row}(span{reference = cell}());
+        }));
+        countRemovals(cell, removals);
+
+        rows[1] = "c";
+        globalEventContext.executeActiveEventsImmediately();
+
+        const auto body = Nui::val::global("document")["body"];
+        EXPECT_EQ(removals, 0);
+        ASSERT_EQ(body["children"]["length"].as<long long>(), 2);
+        EXPECT_EQ(body["children"][1]["attributes"]["id"].as<std::string>(), "c");
+        EXPECT_EQ(body["children"][1]["children"]["length"].as<long long>(), 1);
+    }
+
+    TEST_F(TestRender, ElementIsDestroyedAfterItsNodeWasRemoved)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::input;
+        using namespace Nui::Attributes;
+
+        Observed<int> tick{0};
+        StableElement stable;
+        Nui::val node;
+        auto component = std::make_shared<int>(0);
+        const std::weak_ptr<int> weakComponent = component;
+        bool wasAlive = false;
+
+        render(
+            div{}(stabilize(
+                stable,
+                div{reference = node}(observe(tick), [component = std::move(component)]() -> Nui::ElementRenderer {
+                    return input{}();
+                }))));
+        ASSERT_FALSE(weakComponent.expired());
+        node.set("remove", Function{[&, remove = node["remove"]]() mutable -> Nui::val {
+                     wasAlive = !weakComponent.expired();
+                     return remove();
+                 }});
+
+        stable.destroy();
+
+        EXPECT_TRUE(wasAlive);
+        EXPECT_TRUE(weakComponent.expired());
+    }
+
+    TEST_F(TestRender, ReplacedElementIsDestroyedAfterItsNodeWasReplaced)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::input;
+        using namespace Nui::Attributes;
+
+        Observed<int> tick{0};
+        Nui::val node;
+        auto component = std::make_shared<int>(0);
+        const std::weak_ptr<int> weakComponent = component;
+        bool wasAlive = false;
+
+        render(div{reference = node}(observe(tick), [component = std::move(component)]() -> Nui::ElementRenderer {
+            return input{}();
+        }));
+        ASSERT_FALSE(weakComponent.expired());
+        node.set("replaceWith", Function{[&, replaceWith = node["replaceWith"]](Nui::val other) mutable -> Nui::val {
+                     wasAlive = !weakComponent.expired();
+                     return replaceWith(other);
+                 }});
+
+        render(div{}());
+
+        EXPECT_TRUE(wasAlive);
+        EXPECT_TRUE(weakComponent.expired());
+    }
+
+    TEST_F(TestRender, RowThatReplacedAStableElementIsRemoved)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::span;
+        using namespace Nui::Attributes;
+
+        Observed<std::vector<std::string>> rows{std::vector<std::string>{"a", "stable"}};
+        StableElement stable;
+
+        render(div{}(range(rows), [&stable](long long, std::string const& row) -> Nui::ElementRenderer {
+            if (row == "stable")
+                return stabilize(stable, div{}());
+            return div{id = row}(span{}());
+        }));
+
+        rows[1] = "b";
+        globalEventContext.executeActiveEventsImmediately();
+        const auto body = Nui::val::global("document")["body"];
+        ASSERT_EQ(body["children"]["length"].as<long long>(), 2);
+        ASSERT_EQ(body["children"][1]["attributes"]["id"].as<std::string>(), "b");
+
+        rows.clear();
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(body["children"]["length"].as<long long>(), 0);
     }
 
     TEST_F(TestRender, RemovedReactiveFragmentIsReleasedWhenItsEventIsCleanedUp)
