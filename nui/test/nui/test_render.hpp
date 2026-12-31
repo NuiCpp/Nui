@@ -1212,6 +1212,75 @@ namespace Nui::Tests
         EXPECT_EQ(Nui::val::global("document")["body"]["children"][1]["attributes"]["id"].as<std::string>(), "g");
     }
 
+    TEST_F(TestRender, ErasingAllRowsDoesNotRemoveThemOneByOne)
+    {
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Observed<std::vector<std::string>> rows;
+        Nui::val lastRow;
+        render(div{}(range(rows), [&lastRow](long long, std::string const& row) -> Nui::ElementRenderer {
+            return div{id = row, reference = lastRow}();
+        }));
+
+        const auto removalsWhen = [&](auto const& eraseAll) {
+            int removals = 0;
+            rows = std::vector<std::string>{"a", "b", "c", "d", "e"};
+            globalEventContext.executeActiveEventsImmediately();
+            countRemovals(lastRow, removals);
+
+            eraseAll();
+            globalEventContext.executeActiveEventsImmediately();
+            EXPECT_EQ(Nui::val::global("document")["body"]["children"]["length"].as<long long>(), 0);
+            return removals;
+        };
+
+        EXPECT_EQ(
+            removalsWhen([&rows]() {
+                rows.erase(rows.begin(), rows.end());
+            }),
+            0);
+        EXPECT_EQ(
+            removalsWhen([&rows]() {
+                rows.resize(0);
+            }),
+            0);
+        EXPECT_EQ(
+            removalsWhen([&rows]() {
+                while (!rows.empty())
+                    rows.pop_back();
+            }),
+            0);
+    }
+
+    TEST_F(TestRender, ErasingAllRowsKeepsTheElementsAroundThem)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::span;
+        using namespace Nui::Attributes;
+
+        Observed<std::vector<std::string>> rows{std::vector<std::string>{"a", "b", "c", "d", "e"}};
+        std::vector<Nui::val> around;
+        render(
+            div{}(
+                range(rows)
+                    .before(span{id = "before", reference = accumulateReferences(around)}())
+                    .after(span{id = "after", reference = accumulateReferences(around)}()),
+                [](long long, std::string const& row) -> Nui::ElementRenderer {
+                    return div{id = row}();
+                }));
+
+        rows.erase(rows.begin(), rows.end());
+        globalEventContext.executeActiveEventsImmediately();
+
+        auto children = Nui::val::global("document")["body"]["children"];
+        ASSERT_EQ(children["length"].as<long long>(), 2);
+        EXPECT_EQ(children[0]["attributes"]["id"].as<std::string>(), "before");
+        EXPECT_EQ(children[1]["attributes"]["id"].as<std::string>(), "after");
+        // Not rendered again.
+        EXPECT_EQ(around.size(), 2);
+    }
+
     TEST_F(TestRender, StableElementStaysWhenItsSiblingsAreRenderedAgain)
     {
         using Nui::Elements::div;
