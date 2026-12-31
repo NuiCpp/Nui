@@ -1357,6 +1357,13 @@ namespace Nui
         mutable EventContext::EventIdType afterEffectId_{EventContext::invalidEventId};
     };
 
+    /**
+     * @brief A value that updates the elements, attributes, ranges and listeners that use it when it changes.
+     *
+     * They refer to the object they were made for, so it has to outlive them. Avoid moving an observed value that is
+     * already in use: only the contained value is moved, and everything that uses the old object stays with it. If the
+     * owner has to change, use a std::shared_ptr<Observed<T>> and pass that to elements and listeners instead.
+     */
     template <typename T, typename Tags = void>
     class Observed : public ModifiableObserved<T, Tags>
     {
