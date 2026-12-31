@@ -1302,6 +1302,9 @@ namespace Nui
                     std::for_each(retryContexts.begin(), retryContexts.end(), insert);
                 const bool needsRetry = !contextsToRetry.empty();
                 retryContexts = std::move(contextsToRetry);
+                std::vector<std::size_t> fullUpdatesBefore;
+                for (auto const& c : retryContexts)
+                    fullUpdatesBefore.push_back(c->fullRangeUpdateCount());
 
                 if (needsFlush && !needsRetry)
                 {
@@ -1312,6 +1315,12 @@ namespace Nui
                 {
                     update();
                     ObservedBase::eventContext_->executeActiveEventsImmediately();
+
+                    // Rendered from the changed container by the flush, asked again it would show the change twice.
+                    std::size_t index = 0;
+                    std::erase_if(retryContexts, [&](std::shared_ptr<RangeEventContext> const& c) {
+                        return c->fullRangeUpdateCount() != fullUpdatesBefore[index++];
+                    });
 
                     if (retries < 3)
                         doInsert(retries + 1);
