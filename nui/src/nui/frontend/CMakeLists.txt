@@ -1,5 +1,6 @@
 include(./frontend_sources.cmake)
-add_library(nui-frontend STATIC ${NUI_FRONTEND_SOURCES})
+# The tests have a version of browser.cpp of their own.
+add_library(nui-frontend STATIC ${NUI_FRONTEND_SOURCES} dom/browser.cpp)
 add_library(Nui::frontend ALIAS nui-frontend)
 target_include_directories(
     nui-frontend

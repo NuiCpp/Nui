@@ -24,6 +24,7 @@ add_executable(nui-tests
     engine/value.cpp
     engine/global_object.cpp
     engine/warn.cpp
+    engine/browser.cpp
     engine/document.cpp
     engine/object.cpp
     engine/array.cpp
