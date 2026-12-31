@@ -10,6 +10,7 @@
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
 
+#include <nui/frontend/dom/browser.hpp>
 #include <traits/functions.hpp>
 
 #include <boost/preprocessor/repetition/repeat.hpp>
@@ -128,12 +129,20 @@ namespace Nui
             typename functor_t<std::is_same<result_type, void>::value, detail::placeholders_count<Args...>::value>::
                 type;
 
-        const auto functor = emscripten::val(callback_t{std::move(bind_result)});
+        if constexpr (std::is_same_v<callback_t, std::function<void(val)>>)
+        {
+            // Event handlers, there can be thousands of them.
+            return Dom::Browser::makeFunction(std::move(bind_result));
+        }
+        else
+        {
+            const auto functor = emscripten::val(callback_t{std::move(bind_result)});
 
-        // We ensure the correct object will always be bound to the this of the function
-        auto functor_adapter = functor["opcall"].call<emscripten::val>("bind", functor);
-        detail::deleteFunctorWith(functor_adapter, functor);
-        return functor_adapter;
+            // We ensure the correct object will always be bound to the this of the function
+            auto functor_adapter = functor["opcall"].call<emscripten::val>("bind", functor);
+            detail::deleteFunctorWith(functor_adapter, functor);
+            return functor_adapter;
+        }
     }
 
 }
