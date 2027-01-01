@@ -81,17 +81,14 @@ namespace Nui
          * @brief Executes all currently active events. This will apply all changes caused by modified Observed<T> to
          * the DOM. Will also execute listen() callbacks that were registered on the modified Observed<T>.
          */
-        void executeActiveEventsImmediately()
-        {
-            impl_->eventRegistry().executeActiveEvents();
-        }
+        void executeActiveEventsImmediately();
 
         /**
          * @brief Alias for executeActiveEventsImmediately.
          */
         void sync()
         {
-            impl_->eventRegistry().executeActiveEvents();
+            executeActiveEventsImmediately();
         }
 
         /**
