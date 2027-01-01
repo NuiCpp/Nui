@@ -1,10 +1,12 @@
 #pragma once
 
 #include <nui/event_system/observed_value.hpp>
+#include <nui/event_system/update_by_key.hpp>
 
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <memory>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -64,6 +66,10 @@ namespace Nui
     requires requires { typename MapT::node_type; }
     class ObservedMap
     {
+      private:
+        static constexpr bool isArrivalOrder = std::is_same_v<OrderT, ArrivalOrder>;
+        static constexpr bool isKeyOrder = std::is_same_v<OrderT, KeyOrder>;
+
       public:
         using key_type = typename MapT::key_type;
         using Entry = typename MapT::value_type;
@@ -171,10 +177,46 @@ namespace Nui
             return true;
         }
 
-      private:
-        static constexpr bool isArrivalOrder = std::is_same_v<OrderT, ArrivalOrder>;
-        static constexpr bool isKeyOrder = std::is_same_v<OrderT, KeyOrder>;
+        /**
+         * @brief Takes over a whole new map, for example after loading it again. Entries whose key is in both stay, and
+         * keep their row and address. Values are compared with ==, different ones are replaced and rendered again.
+         *
+         * In ArrivalOrder the new entries are shown last.
+         */
+        void assign(MapT newEntries)
+        {
+            assignEntries(newEntries, [this](std::size_t row, Entry& entry, auto& newValue) {
+                if (entry.second == newValue)
+                    return;
+                // Tracked before the change, like in modify. The old value is destroyed last.
+                rows_[row].get();
+                std::swap(entry.second, newValue);
+            });
+        }
 
+        /**
+         * @brief The same for values with Observed members. The rows of entries that stay are never rendered again.
+         *
+         * @param updateValue Called as updateValue(value, newValue) for each entry that stays, to take over the new
+         * value. Must not use the map, or destroy something that the element of the row shows.
+         */
+        template <typename UpdateValue>
+        void assign(MapT newEntries, UpdateValue&& updateValue)
+        {
+            assignEntries(newEntries, [&updateValue](std::size_t, Entry& entry, auto& newValue) {
+                updateValue(entry.second, newValue);
+            });
+        }
+
+        /// @brief Shows the entries in another order, without rendering a row again. OrderT can be a std::function.
+        void sortBy(OrderT order)
+        requires(!isArrivalOrder && !isKeyOrder)
+        {
+            order_ = std::move(order);
+            showInOrder(rows_.value());
+        }
+
+      private:
         static OrderT defaultOrder()
         {
             static_assert(std::is_empty_v<OrderT>, "Give the order to the constructor, it has no default.");
@@ -221,6 +263,51 @@ namespace Nui
                 rows_.move(
                     static_cast<std::size_t>(from - rows_.cbegin()), static_cast<std::size_t>(to - rows_.cbegin()));
             }
+        }
+
+        void assignEntries(MapT& newEntries, auto const& updateEntry)
+        {
+            static_assert(
+                std::allocator_traits<typename MapT::allocator_type>::is_always_equal::value,
+                "Entries are moved from one map into the other, which needs equal allocators.");
+
+            std::vector<Entry*> order;
+            order.reserve(newEntries.size());
+            std::vector<Entry*> gone;
+            for (std::size_t row = 0; row != rows_.size(); ++row)
+            {
+                auto& entry = *std::as_const(rows_)[row];
+                if (const auto found = newEntries.find(entry.first); found != newEntries.end())
+                {
+                    updateEntry(row, entry, found->second);
+                    order.push_back(&entry);
+                }
+                else
+                    gone.push_back(&entry);
+            }
+            for (auto& entry : newEntries)
+            {
+                if (!map_.contains(entry.first))
+                    order.push_back(&entry);
+            }
+
+            // Every entry that has a row is in the map, until the row is erased.
+            map_.merge(newEntries);
+            showInOrder(std::move(order));
+            // Destroyed when the map can be used again, like in erase.
+            std::vector<typename MapT::node_type> erased;
+            erased.reserve(gone.size());
+            for (auto const* entry : gone)
+                erased.push_back(map_.extract(map_.find(entry->first)));
+        }
+
+        void showInOrder(std::vector<Entry*> order)
+        {
+            if constexpr (!isArrivalOrder)
+                std::stable_sort(order.begin(), order.end(), comesBefore());
+            updateByKey(rows_, std::move(order), [](Entry* entry) {
+                return entry;
+            });
         }
 
       private:
