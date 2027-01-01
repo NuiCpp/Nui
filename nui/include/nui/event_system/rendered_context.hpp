@@ -76,4 +76,13 @@ namespace Nui::Detail
       private:
         RenderedContext before_;
     };
+
+    /// Checks that a value of the given event context can be shown in the part that is rendered right now.
+    inline void assertUsableInRenderedPart([[maybe_unused]] EventContext const& context)
+    {
+        NUI_ASSERT(
+            renderedContext.own() == globalEventContext || context == renderedContext.own() ||
+                context == globalEventContext,
+            "A part of the page can only show values of its own event context and of the globalEventContext.");
+    }
 }

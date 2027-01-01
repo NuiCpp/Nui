@@ -20,9 +20,10 @@ namespace Nui
      * of the user of a component. Without it such a change is not shown until something else updates the page.
      *
      * The content can show values of its own context, which is the first one besides the globalEventContext, and of the
-     * globalEventContext. Others are an error. Each value is shown by an update of its own context. An update of the
-     * globalEventContext does not include the part. Whoever changes a value updates its context, so a component with
-     * its own context should keep its values private and offer functions that change them and then update.
+     * globalEventContext. Others are an error, debug builds report most of them. Each value is shown by an update of
+     * its own context. An update of the globalEventContext does not include the part. Whoever changes a value updates
+     * its context, so a component with its own context should keep its values private and offer functions that change
+     * them and then update.
      *
      * A value that decides whether the content is shown should belong to the first context. Otherwise the content can
      * be rendered once more after the value changed, and before it is removed. Content that is shown by a value of

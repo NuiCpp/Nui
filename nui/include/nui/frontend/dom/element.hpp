@@ -333,6 +333,7 @@ namespace Nui::Dom
         /// @brief Adds an event that renders the children, it is removed together with this element.
         void addChildrenEvent(EventContext const& context, EventContext::EventIdType eventId)
         {
+            Nui::Detail::assertUsableInRenderedPart(context);
             if (context == globalEventContext && childrenEvent_ == EventContext::invalidEventId)
             {
                 childrenEvent_ = eventId;
