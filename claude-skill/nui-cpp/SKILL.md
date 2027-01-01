@@ -439,11 +439,27 @@ div{}(
 )
 ```
 
-**Important limitation:** Do **not** use fragments with observed/reactive logic. Because
-fragments are removed and reinserted as a unit on change, and the rerender is deferred,
-their contents end up appended to the back of the parent rather than staying in place.
-Keep fragments to simple, static structural groupings only. `Nui::range` cannot be used directly in a
-fragment at all, give it an element of its own.
+A fragment can also show observed values. It is rendered again on its own, in its place, and the
+function can return a fragment too:
+
+```cpp
+div{}(
+    span{}("User: "),
+    fragment(
+        observe(loggedIn),
+        [&loggedIn]() -> Nui::ElementRenderer {
+            if (!loggedIn.value())
+                return button{}("Log in");
+            return fragment(span{}("Name"), button{}("Log out"));
+        }
+    )
+)
+```
+
+**Important limitation:** A fragment must not be a row of a range (the function of a range must not return
+one) and must not be placed in `.before(...)` or `.after(...)` of a range, debug builds throw. The same goes
+for `switch_`, which is a fragment. `Nui::range` cannot be used directly in a fragment either, that does not
+compile. Give the fragment or the range an element of its own.
 
 ---
 
@@ -995,7 +1011,7 @@ A generic lambda (`[](auto event)`) receives a plain `Nui::val`.
 7. **Moving an `Observed` that is in use** -- elements and listeners stay with the old object. Use `std::shared_ptr<Observed<T>>` when the owner has to change.
 8. **Dangling ref in `StateTransformer(Observed<T>&)`** -- the observed must outlive the transformer.
 9. **Heavy includes in headers** -- keep `elements.hpp` / `attributes.hpp` out of component headers; put them in sources.
-10. **Fragments with reactive logic** -- fragments are removed and reinserted as a unit; deferred rerenders will append their contents to the back. Use only for static structure.
+10. **Fragments in ranges** -- never return a fragment from the function of a range or pass one to `.before()` / `.after()`; wrap it in an element.
 11. **Discarding `ListenRemover`** -- `smartListen` is marked `[[nodiscard]]`. Discarding the returned `ListenRemover` immediately removes the listener. Always store it as a member or local that outlives the subscription.
 12. **Rows with `Observed` members stored by value** -- hold them by `std::shared_ptr`, otherwise growing, erasing or moving rows separates them from their elements.
 13. **Showing one range renderer twice** -- only the last element updates. Build a renderer per place.
