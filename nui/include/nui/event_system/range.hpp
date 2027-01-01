@@ -155,6 +155,11 @@ namespace Nui
         CopyableRangeLike rangeLike_;
     };
 
+    /**
+     * @brief Renders every element of an observed container with the function that follows, and again when it changes.
+     *
+     * That function must not change the container or any other observed value, and must not execute events.
+     */
     template <typename ObservedValue>
     requires(IsObserved<ObservedValue>)
     ObservedRange<ObservedValue> range(ObservedValue& observedValues)
