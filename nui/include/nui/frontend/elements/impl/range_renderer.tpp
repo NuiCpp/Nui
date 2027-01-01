@@ -105,17 +105,18 @@ namespace Nui::Detail
             {
                 parent->clearChildren();
                 if (!before_.empty())
-                    parent->appendElements(before_);
+                    parent->appendElements(before_, Renderer{.type = RendererType::Append, .isInRange = true});
                 renderedBeforeCount_ = parent->childCount();
 
                 long long counter = 0;
                 for (auto& element : valueRange->value())
-                    elementRenderer_(counter++, element)(*parent, Renderer{.type = RendererType::Append});
+                    elementRenderer_(counter++, element)(
+                        *parent, Renderer{.type = RendererType::Append, .isInRange = true});
                 ownContext().onFullRangeUpdateDone();
 
                 const auto childCountBeforeAfter = parent->childCount();
                 if (!after_.empty())
-                    parent->appendElements(after_);
+                    parent->appendElements(after_, Renderer{.type = RendererType::Append, .isInRange = true});
                 renderedAfterCount_ = parent->childCount() - childCountBeforeAfter;
                 return true;
             }
@@ -195,7 +196,8 @@ namespace Nui::Detail
                         *parent,
                         Renderer{
                             .type = RendererType::Insert,
-                            .metadata = static_cast<std::size_t>(r) + renderedBeforeCount_});
+                            .metadata = static_cast<std::size_t>(r) + renderedBeforeCount_,
+                            .isInRange = true});
                 }
             }
             return true;
@@ -218,7 +220,7 @@ namespace Nui::Detail
                 {
                     elementRenderer_(r, valueRange->value()[static_cast<std::size_t>(r)])(
                         *(*parent)[static_cast<std::size_t>(r) + renderedBeforeCount_],
-                        Renderer{.type = RendererType::Replace});
+                        Renderer{.type = RendererType::Replace, .isInRange = true});
                 }
             }
             return true;
@@ -427,16 +429,17 @@ namespace Nui::Detail
                 return InvalidateRange;
 
             materialized->clearChildren();
-            materialized->appendElements(unoptimizedRange_.before());
+            const auto renderer = Renderer{.type = RendererType::Append, .isInRange = true};
+            materialized->appendElements(unoptimizedRange_.before(), renderer);
 
             long long counter = 0;
             for (auto&& element : unoptimizedRange_)
             {
                 elementRenderer_(counter++, ContainerWrapUtility::unwrapReferenceWrapper(element))(
-                    *materialized, Renderer{.type = RendererType::Append});
+                    *materialized, renderer);
             }
 
-            materialized->appendElements(unoptimizedRange_.after());
+            materialized->appendElements(unoptimizedRange_.after(), renderer);
 
             return KeepRange;
         }

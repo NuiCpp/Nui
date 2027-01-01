@@ -6,6 +6,7 @@
 #include "test_range_views.hpp"
 #include "test_render.hpp"
 #include "test_switch.hpp"
+#include "test_fragments.hpp"
 #include "test_events.hpp"
 #include "test_observed.hpp"
 #include "test_elements.hpp"

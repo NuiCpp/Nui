@@ -17,14 +17,6 @@ namespace Nui
         {
             return parent.appendElement(htmlElement);
         }
-        /// Similar to appendMaterialize, but the new element is not added to the children list.
-        /// Works together with inplaceMaterialize.
-        inline auto fragmentMaterialize(auto& parent, auto const& htmlElement)
-        {
-            auto elem = parent.makeElement(htmlElement);
-            Dom::Browser::appendChild(parent.val(), elem->val());
-            return elem;
-        }
         /// Inserts new element at the given position of the given parent.
         inline auto insertMaterialize(std::size_t where, auto& parent, auto const& htmlElement)
         {
@@ -50,7 +42,6 @@ namespace Nui
     enum class RendererType
     {
         Append,
-        Fragment,
         Insert,
         Replace,
         Inplace,
@@ -60,6 +51,8 @@ namespace Nui
     {
         RendererType type{RendererType::Append};
         std::size_t metadata{0};
+        /// For the rows of a range and the elements before and after them.
+        bool isInRange{false};
     };
     auto renderElement(Renderer const& gen, auto& element, auto const& htmlElement)
     {
@@ -67,8 +60,6 @@ namespace Nui
         {
             case RendererType::Append:
                 return Materializers::appendMaterialize(element, htmlElement);
-            case RendererType::Fragment:
-                return Materializers::fragmentMaterialize(element, htmlElement);
             case RendererType::Insert:
                 return Materializers::insertMaterialize(gen.metadata, element, htmlElement);
             case RendererType::Replace:

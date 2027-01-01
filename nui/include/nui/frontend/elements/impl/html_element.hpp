@@ -5,7 +5,6 @@
 #include <nui/event_system/range.hpp>
 #include <nui/event_system/event_context.hpp>
 #include <nui/frontend/dom/element_fwd.hpp>
-#include <nui/frontend/elements/detail/fragment_context.hpp>
 #include <nui/frontend/elements/impl/html_element_bridge.hpp>
 #include <nui/frontend/attributes/impl/attribute.hpp>
 #include <nui/frontend/elements/impl/materialize.hpp>
@@ -159,69 +158,33 @@ namespace Nui
                     }
                 };
 
-                if (gen.type == RendererType::Inplace)
-                {
-                    *childrenRefabricator = [observedValues,
-                                             elementRenderer,
-                                             render,
-                                             fragmentContext = Detail::FragmentContext<ElementType>{},
-                                             createdSelfWeak = std::weak_ptr<ElementType>(createdSelf),
-                                             childrenRefabricatorWeak = std::weak_ptr{childrenRefabricator}]() mutable {
-                        auto childrenRefabricator = childrenRefabricatorWeak.lock();
-                        fragmentContext.clear();
+                *childrenRefabricator = [observedValues,
+                                         elementRenderer,
+                                         render,
+                                         createdSelfWeak = std::weak_ptr<ElementType>(createdSelf),
+                                         childrenRefabricatorWeak = std::weak_ptr{childrenRefabricator}]() mutable {
+                    auto childrenRefabricator = childrenRefabricatorWeak.lock();
+                    auto parent = createdSelfWeak.lock();
+                    if (!childrenRefabricator || !parent || observedValues.isAnyExpired())
+                        return;
 
-                        auto parent = createdSelfWeak.lock();
-                        if (!childrenRefabricator || !parent || observedValues.isAnyExpired())
-                            return;
+                    // clear children
+                    parent->clearChildren();
+                    parent->setChildrenEvent(
+                        Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak));
 
-                        // Not removed with the parent, which can contain several fragments.
-                        static_cast<void>(
-                            Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak));
-
-                        // regenerate children
-                        if constexpr ((std::is_same_v<RenderInvokeResultType, std::string>))
-                            parent->setTextContent(render(elementRenderer, observedValues));
-                        else if constexpr ((std::is_same_v<RenderInvokeResultType, std::optional<std::string>>))
-                        {
-                            const auto result = render(elementRenderer, observedValues);
-                            if (result)
-                                parent->setTextContent(*result);
-                        }
-                        else
-                            fragmentContext.push(render(elementRenderer, observedValues)(
-                                *parent, Renderer{.type = RendererType::Fragment}));
-                    };
-                }
-                else
-                {
-                    *childrenRefabricator = [observedValues,
-                                             elementRenderer,
-                                             render,
-                                             createdSelfWeak = std::weak_ptr<ElementType>(createdSelf),
-                                             childrenRefabricatorWeak = std::weak_ptr{childrenRefabricator}]() mutable {
-                        auto childrenRefabricator = childrenRefabricatorWeak.lock();
-                        auto parent = createdSelfWeak.lock();
-                        if (!childrenRefabricator || !parent || observedValues.isAnyExpired())
-                            return;
-
-                        // clear children
-                        parent->clearChildren();
-                        parent->setChildrenEvent(
-                            Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak));
-
-                        // regenerate children
-                        if constexpr ((std::is_same_v<RenderInvokeResultType, std::string>))
-                            parent->setTextContent(render(elementRenderer, observedValues));
-                        else if constexpr ((std::is_same_v<RenderInvokeResultType, std::optional<std::string>>))
-                        {
-                            const auto result = render(elementRenderer, observedValues);
-                            if (result)
-                                parent->setTextContent(*result);
-                        }
-                        else
-                            render(elementRenderer, observedValues)(*parent, Renderer{.type = RendererType::Append});
-                    };
-                }
+                    // regenerate children
+                    if constexpr ((std::is_same_v<RenderInvokeResultType, std::string>))
+                        parent->setTextContent(render(elementRenderer, observedValues));
+                    else if constexpr ((std::is_same_v<RenderInvokeResultType, std::optional<std::string>>))
+                    {
+                        const auto result = render(elementRenderer, observedValues);
+                        if (result)
+                            parent->setTextContent(*result);
+                    }
+                    else
+                        render(elementRenderer, observedValues)(*parent, Renderer{.type = RendererType::Append});
+                };
 
                 (*childrenRefabricator)();
                 return createdSelf;
@@ -240,9 +203,6 @@ namespace Nui
                         std::forward<GeneratorT>(elementRenderer),
                         valueRange.ejectBefore(),
                         valueRange.ejectAfter())](auto& parentElement, Renderer const& gen) mutable {
-                if (gen.type == RendererType::Inplace)
-                    throw std::runtime_error("fragments are not supported for range generators");
-
                 auto&& materialized = renderElement(gen, parentElement, self);
                 (*rangeRenderer)(materialized);
                 return materialized;
@@ -395,9 +355,6 @@ namespace Nui
                         std::make_shared<Detail::UnoptimizedRangeRenderer<IteratorT, RowRenderer, ObservedT...>>(
                             std::move(unoptimizedRange), std::forward<GeneratorT>(elementRenderer))](
                        auto& parentElement, Renderer const& gen) {
-                if (gen.type == RendererType::Inplace)
-                    throw std::runtime_error("fragments are not supported for range generators");
-
                 auto&& materialized = renderElement(gen, parentElement, self);
                 (*rangeRenderer)(materialized);
                 return materialized;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nui/frontend/elements/impl/html_element.hpp>
+#include <nui/frontend/elements/impl/html_element_bridges.hpp>
 #include <nui/event_system/event_context.hpp>
 #include <nui/frontend/dom/browser.hpp>
 #include <nui/frontend/dom/childless_element.hpp>
@@ -86,7 +87,10 @@ namespace Nui::Dom
         {
             // Removing a focused node calls its blur handler, which may use everything that is destroyed below.
             destroy_(element_);
-            dropChildren();
+            if (isFragment_ && destroy_ != Detail::doNotDestroy)
+                children_.clear();
+            else
+                dropChildren();
             clearEvents();
         }
 
@@ -121,7 +125,11 @@ namespace Nui::Dom
         auto appendElement(HtmlElement const& element)
         {
             auto elem = makeElement(element);
-            Browser::appendChild(element_, elem->element_);
+            // Does nothing when the node of the fragment was removed from its parent.
+            if (isFragment_)
+                element_.call<void>("before", elem->element_);
+            else
+                Browser::appendChild(element_, elem->element_);
             if (elem->deferredSetup_)
                 elem->deferredSetup_(element);
             return children_.emplace_back(std::move(elem));
@@ -162,24 +170,20 @@ namespace Nui::Dom
             return shared_from_base<Element>();
         }
 
-        void setTextContent(std::string const& text)
-        {
-            Browser::setTextContent(element_, text);
-        }
-        void setTextContent(char const* text)
-        {
-            Browser::setTextContent(element_, text);
-        }
         void setTextContent(std::string_view text)
         {
-            Browser::setTextContent(element_, text);
+            if (isFragment_)
+                appendElement(HtmlElement{"", &TextElementBridge, Attribute{text, {}}});
+            else
+                Browser::setTextContent(element_, text);
         }
 
-        void
-        appendElements(std::vector<std::function<std::shared_ptr<Element>(Element&, Renderer const&)>> const& elements)
+        void appendElements(
+            std::vector<std::function<std::shared_ptr<Element>(Element&, Renderer const&)>> const& elements,
+            Renderer const& renderer = {.type = RendererType::Append})
         {
             for (auto const& element : elements)
-                appendElement(element);
+                element(*this, renderer);
         }
 
         auto insert(iterator where, HtmlElement const& element)
@@ -198,6 +202,8 @@ namespace Nui::Dom
          */
         void setup(HtmlElement const& element)
         {
+            isFragment_ = element.bridge()->isFragment;
+
             std::vector<std::function<void()>> eventClearers;
             eventClearers.reserve(element.attributes().size());
             std::vector<std::size_t> deferredIndices;
@@ -339,12 +345,12 @@ namespace Nui::Dom
         }
 
       private:
-        /// The nodes of stabilized elements and of fragments have to stay when the children are cleared.
+        /// The nodes of stabilized elements have to stay when the children are cleared.
         bool hasOnlyNodesOfChildren() const
         {
             // Asking for the number of nodes takes longer than removing a few of them.
             constexpr std::size_t fewChildren = 4;
-            return children_.size() > fewChildren &&
+            return !isFragment_ && children_.size() > fewChildren &&
                 std::none_of(
                        children_.begin(),
                        children_.end(),
@@ -400,6 +406,7 @@ namespace Nui::Dom
         std::function<void()> unsetup_;
         std::function<void(HtmlElement const& element)> deferredSetup_;
         EventContext::EventIdType childrenEvent_{EventContext::invalidEventId};
+        bool isFragment_{false};
     };
 
     inline std::shared_ptr<Element> makeStandaloneElement(std::invocable<Element&, Renderer const&> auto&& fn)
