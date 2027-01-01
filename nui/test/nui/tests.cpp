@@ -3,6 +3,7 @@
 #include "test_ranges.hpp"
 #include "test_range_tracking.hpp"
 #include "test_range_moves.hpp"
+#include "test_update_by_key.hpp"
 #include "test_range_views.hpp"
 #include "test_render.hpp"
 #include "test_switch.hpp"
