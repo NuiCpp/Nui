@@ -19,6 +19,22 @@ namespace Nui::Detail
         std::shared_ptr<T> locked;
     };
 
+    /// Only the element that was rendered last is updated. Right after rendering the previous one can still exist, when
+    /// both are changed by the same update.
+    inline void assertNotShownTwice(
+        [[maybe_unused]] std::weak_ptr<Dom::Element> const& previous,
+        [[maybe_unused]] std::shared_ptr<Dom::Element> const& current)
+    {
+#ifndef NDEBUG
+        if (!previous.expired() && previous.lock() != current)
+        {
+            globalEventContext.delayToAfterProcessing([previous]() {
+                NUI_ASSERT(previous.expired(), "A renderer with a range must not be shown in two places at once.");
+            });
+        }
+#endif
+    }
+
     template <typename T>
     using CommonHoldToken = ::Nui::Detail::HoldToken<ObservedAddMutableReference_raw<typename T::ObservedType>>;
 
@@ -294,6 +310,7 @@ namespace Nui::Detail
 
         void operator()(auto& materialized)
         {
+            assertNotShownTwice(weakMaterialized_, materialized);
             weakMaterialized_ = materialized;
 
             auto valueRangeHolder = CommonHoldToken<RangeT>{};
@@ -343,6 +360,7 @@ namespace Nui::Detail
 
         void operator()(auto& materialized)
         {
+            assertNotShownTwice(weakMaterialized_, materialized);
             weakMaterialized_ = materialized;
             auto valueRangeHolder = CommonHoldToken<RangeT>{};
             auto* valueRange = getValueRange(valueRangeHolder);
@@ -404,6 +422,7 @@ namespace Nui::Detail
 
         void operator()(auto& materialized)
         {
+            assertNotShownTwice(weakMaterialized_, materialized);
             weakMaterialized_ = materialized;
             const auto eventId = Nui::globalEventContext.registerEvent(
                 Event{
