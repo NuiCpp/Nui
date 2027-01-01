@@ -335,7 +335,8 @@ namespace Nui::Detail
             if (valueRange)
             {
                 this->attachOwnContext(*valueRange);
-                const auto eventId = Nui::globalEventContext.registerEvent(
+                auto& context = valueRange->eventContext();
+                const auto eventId = context.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {
                             return self->updateChildren(false);
@@ -346,7 +347,7 @@ namespace Nui::Detail
                     });
                 valueRange->attachEvent(eventId);
                 this->ownContext().eventId(eventId);
-                materialized->setChildrenEvent(eventId);
+                materialized->addChildrenEvent(context, eventId);
                 updateChildren(true);
             }
         }
@@ -389,7 +390,8 @@ namespace Nui::Detail
             if (valueRange)
             {
                 this->attachOwnContext(*valueRange);
-                const auto eventId = Nui::globalEventContext.registerEvent(
+                auto& context = valueRange->eventContext();
+                const auto eventId = context.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {
                             return self->updateChildren(true);
@@ -400,7 +402,7 @@ namespace Nui::Detail
                     });
                 valueRange->attachEvent(eventId);
                 this->ownContext().eventId(eventId);
-                materialized->setChildrenEvent(eventId);
+                materialized->addChildrenEvent(context, eventId);
                 updateChildren(true);
             }
         }
@@ -448,17 +450,24 @@ namespace Nui::Detail
         {
             assertNotShownTwice(weakMaterialized_, materialized);
             weakMaterialized_ = materialized;
-            const auto eventId = Nui::globalEventContext.registerEvent(
-                Event{
-                    [self = this->shared_from_this()](int) -> bool {
-                        return self->updateChildren(true);
-                    },
-                    [this]() {
-                        return !weakMaterialized_.expired();
-                    },
-                });
-            unoptimizedRange_.underlying().attachEvent(eventId);
-            materialized->setChildrenEvent(eventId);
+            const auto registerIn = [&](EventContext& context) {
+                const auto eventId = context.registerEvent(
+                    Event{
+                        [self = this->shared_from_this()](int) -> bool {
+                            return self->updateChildren(true);
+                        },
+                        [this]() {
+                            return !weakMaterialized_.expired();
+                        },
+                    });
+                materialized->addChildrenEvent(context, eventId);
+                return eventId;
+            };
+            // Without observed values the event never runs, but it keeps the container as long as the element.
+            if constexpr (sizeof...(ObservedT) == 0)
+                registerIn(globalEventContext);
+            else
+                unoptimizedRange_.underlying().attachEventInEachContext(registerIn);
             updateChildren(true);
         }
 

@@ -49,6 +49,9 @@ namespace Nui
         EventContext& operator=(EventContext&&) = default;
         ~EventContext() = default;
 
+        /// @brief Copies of a context are equal, they share their events.
+        friend bool operator==(EventContext const&, EventContext const&) = default;
+
         EventIdType registerEvent(Event event)
         {
             return impl_->eventRegistry().registerEvent(std::move(event));

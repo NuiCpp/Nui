@@ -329,6 +329,22 @@ namespace Nui::Dom
             childrenEvent_ = eventId;
         }
 
+        /// @brief Adds an event that renders the children, it is removed together with this element.
+        void addChildrenEvent(EventContext const& context, EventContext::EventIdType eventId)
+        {
+            if (context == globalEventContext && childrenEvent_ == EventContext::invalidEventId)
+            {
+                childrenEvent_ = eventId;
+                return;
+            }
+            // Too rare for a member that makes every element larger.
+            unsetup_ = [removeOthers = std::move(unsetup_), context = context, eventId]() mutable {
+                if (removeOthers)
+                    removeOthers();
+                context.removeEvent(eventId);
+            };
+        }
+
         bool hasChildren() const
         {
             return !children_.empty();
