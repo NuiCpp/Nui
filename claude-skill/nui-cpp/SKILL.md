@@ -490,6 +490,18 @@ operations.modify(id, [](auto& operation) { operation.name = "Upload"; });  // a
   `struct ByName { bool operator()(auto const& a, auto const& b) const { return a.second.name < b.second.name; } };`.
   Entries move when `update` or `modify` changes their place. Change what the order depends on only with functions of
   the map.
+- `assign` takes over a whole new map. Values are compared with `==`, and only different ones are rendered again:
+  ```cpp
+  Nui::ObservedMap<std::map<std::string, int>> prices;
+  prices.assign(std::move(loaded));
+  ```
+  Values with `Observed` members need a function that takes over the new value. No row is rendered again then, so
+  only what is `Observed` can change:
+  ```cpp
+  operations.assign(std::move(loaded), [](auto& value, auto& newValue) { value.progress = newValue.progress.value(); });
+  ```
+- `sortBy(order)` changes the order without rendering. The second template argument has to be a `std::function` for
+  that, and the constructor needs the first order.
 - `operations.value()` is the map, to read it. Keep `entry` only as long as the entry is in the map, and in event
   handlers use a copy of the key.
 
