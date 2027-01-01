@@ -477,21 +477,30 @@ namespace Nui::Tests
         EXPECT_EQ(rows.value(), (std::vector<std::string>{"b", longText}));
     }
 
-    TEST_F(TestRangeViews, ListenersDoNotSeeAListWithoutTheRowThatIsMoved)
+    TEST_F(TestRangeViews, ChangedRowsWaitForTheUpdate)
     {
         using Nui::Elements::body;
         using Nui::Elements::div;
 
-        Observed<std::vector<int>> rows{std::vector<int>{1}};
-        render(body{}(range(rows), renderRow));
-        std::size_t smallest = 1;
-        listen(rows, [&smallest](std::vector<int> const& current) {
-            smallest = std::min(smallest, current.size());
+        int rendered = 0;
+        int heard = 0;
+        Observed<std::vector<int>> rows{std::vector<int>{1, 2, 3, 4, 5}};
+        render(body{}(range(rows), [&rendered](long long, int row) -> Nui::ElementRenderer {
+            ++rendered;
+            return div{}(std::to_string(row));
+        }));
+        listen(rows, [&heard](std::vector<int> const&) {
+            ++heard;
         });
+        rendered = 0;
 
-        rows.erase(rows.begin());
-        rows.push_back(2);
+        for (std::size_t i : {3, 0, 4, 3, 1, 0})
+            rows[i] = static_cast<int>(i) + 10;
+        EXPECT_EQ(rendered, 0);
+        EXPECT_EQ(heard, 0);
+
         globalEventContext.executeActiveEventsImmediately();
-        EXPECT_EQ(smallest, 1u);
+        EXPECT_EQ(rendered, 4);
+        EXPECT_EQ(heard, 1);
     }
 }

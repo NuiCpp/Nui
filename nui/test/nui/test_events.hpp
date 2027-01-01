@@ -999,6 +999,7 @@ namespace Nui::Tests
         expectRows();
     }
 
+    // Not guaranteed: listen must not change observed values. Can be removed when it gets in the way.
     TEST_F(TestEvents, ListenerCanChangeWhatAnEarlierElementShows)
     {
         using Nui::Elements::div;
@@ -1031,6 +1032,7 @@ namespace Nui::Tests
         EXPECT_EQ(shownTheme(), "blue");
     }
 
+    // Not guaranteed: listen must not change observed values. Can be removed when it gets in the way.
     TEST_F(TestEvents, ListenerCanChangeAnEarlierList)
     {
         using Nui::Elements::div;
@@ -1060,6 +1062,7 @@ namespace Nui::Tests
         }
     }
 
+    // Not guaranteed: listen must not change observed values. Can be removed when it gets in the way.
     TEST_F(TestEvents, ListenersThatChangeEachOthersValueDoNotBlock)
     {
         Nui::Observed<int> first{0};

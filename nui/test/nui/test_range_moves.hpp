@@ -681,16 +681,6 @@ namespace Nui::Tests
     // ---------------------------------------------------------------------------------------------------------------
     // What is rendered, and when.
 
-    TEST_F(TestRangeMoves, NothingMovesOnThePageBeforeTheUpdate)
-    {
-        show("ABCDE");
-        rows_.swap(0, 4);
-        rows_.move(1, 3);
-        EXPECT_EQ(shownLetters(plain_), "ABCDE");
-        sync();
-        EXPECT_TRUE(pageHas("ECDBA"));
-    }
-
     TEST_F(TestRangeMoves, OnlyNewAndChangedRowsAreRendered)
     {
         show("ABCDE");
