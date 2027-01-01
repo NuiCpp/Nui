@@ -590,7 +590,7 @@ namespace Nui::Tests
         textBodyParityTest(container, parent);
     }
 
-    TEST_F(TestRanges, EraseBeforeModifyRequiresInstantUpdate1)
+    TEST_F(TestRanges, EraseBeforeModifyWorks)
     {
         Nui::val parent;
         Observed<std::vector<char>> container;
@@ -606,8 +606,7 @@ namespace Nui::Tests
         textBodyParityTest(container, parent);
     }
 
-    // An erase before the LAST modify suffices to require an instant update
-    TEST_F(TestRanges, EraseBeforeModifyRequiresInstantUpdate2)
+    TEST_F(TestRanges, EraseBetweenModifiesWorks)
     {
         Nui::val parent;
         Observed<std::vector<char>> container;

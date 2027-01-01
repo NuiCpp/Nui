@@ -6,10 +6,12 @@
 #include "engine/global_object.hpp"
 #include "engine/document.hpp"
 
+#include <nui/event_system/listen.hpp>
 #include <nui/event_system/range_event_context.hpp>
 
 #include <algorithm>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <random>
@@ -62,6 +64,96 @@ namespace Nui::Tests
                 return std::numeric_limits<long>::min();
             return std::max({node->interval()->high(), subtreeHigh(node->left()), subtreeHigh(node->right())});
         }
+    };
+
+    // Rows behind pointers with a value of their own that their element shows. The values outlive the rows here, so
+    // that an element that is updated after its row is gone can be counted instead of reading freed memory.
+    class TestRangeOwnedRows : public TestRangeTracking
+    {
+      protected:
+        struct Label
+        {
+            Observed<std::string> text;
+            bool rowExists = true;
+            std::function<void()> onDestroy{};
+        };
+        struct Row
+        {
+            explicit Row(Label& label)
+                : label{&label}
+            {}
+            Row(Row const&) = delete;
+            Row(Row&&) = delete;
+            Row& operator=(Row const&) = delete;
+            Row& operator=(Row&&) = delete;
+            ~Row()
+            {
+                if (label->onDestroy)
+                    label->onDestroy();
+                label->rowExists = false;
+            }
+            Label* label;
+        };
+        using Rows = Observed<std::vector<std::unique_ptr<Row>>>;
+
+        std::unique_ptr<Row> makeRow()
+        {
+            auto& label = labels_.emplace_back();
+            label.text = std::to_string(labels_.size());
+            return std::make_unique<Row>(label);
+        }
+
+        void fillAndRender(Rows& rows, int count)
+        {
+            using Nui::Elements::body;
+            using Nui::Elements::div;
+            using namespace Nui::Attributes;
+
+            for (int i = 0; i != count; ++i)
+                rows.value().push_back(makeRow());
+            const auto show = [&](Nui::val& parent, int& rendered) {
+                return div{reference = parent}(
+                    range(rows).before(div{}("<")).after(div{}(">")), [this, &rendered](long long, auto const& row) {
+                        ++rendered;
+                        return div{}(observe(row->label->text), [this, label = row->label]() {
+                            if (!label->rowExists)
+                                ++updatedWithoutRow_;
+                            return label->text.value();
+                        });
+                    });
+            };
+            render(body{}(show(parent_, rendered_), show(otherParent_, otherRendered_)));
+            globalEventContext.executeActiveEventsImmediately();
+            rendered_ = 0;
+            otherRendered_ = 0;
+        }
+
+        static void changeEveryLabel(Rows& rows)
+        {
+            for (auto const& row : rows.value())
+                row->label->text += "'";
+        }
+
+        /// Both places show the rows of the list, and no element was updated after its row was gone.
+        void expectShown(Rows const& rows)
+        {
+            std::string expected = "<";
+            for (auto const& row : rows.value())
+                expected += row->label->text.value();
+            expected += ">";
+            EXPECT_EQ(getChildrenBodyTextConcat(parent_), expected);
+            EXPECT_EQ(getChildrenBodyTextConcat(otherParent_), expected);
+            EXPECT_EQ(updatedWithoutRow_, 0);
+            EXPECT_EQ(rendered_, otherRendered_);
+        }
+
+      protected:
+        std::deque<Label> labels_{};
+        Nui::val parent_{};
+        Nui::val otherParent_{};
+        int rendered_{0};
+        int otherRendered_{0};
+        int updatedWithoutRow_{0};
     };
 
     TEST_F(TestRangeTracking, FillingAnEmptyPageWithoutSyncThenEraseAtBackAndInsertAtFrontWorks)
@@ -623,5 +715,364 @@ namespace Nui::Tests
 
         context.reset();
         EXPECT_FALSE(context.isFullRangeUpdate());
+    }
+
+    TEST_F(TestRangeTracking, ModificationsMoveUpWithTheirRowsWhenOthersAreErased)
+    {
+        RangeEventContext context;
+        for (auto const& [low, high] : {std::pair{1l, 5l}, {8l, 8l}, {10l, 11l}, {14l, 15l}})
+            context.insertModificationRange(low, high, RangeOperationType::Modify);
+
+        // Inside of one, over the end of one and the start of the next, a whole one, and behind all of them.
+        for (auto const& [low, high] : {std::pair{3l, 4l}, {6l, 8l}, {7l, 7l}, {12l, 12l}})
+        {
+            EXPECT_FALSE(context.eraseNotify(low, high));
+            EXPECT_EQ(
+                context.insertModificationRange(low, high, RangeOperationType::Erase),
+                RangeEventContext::InsertResult::Accepted);
+        }
+        EXPECT_TRUE(context.insertNotify());
+
+        const auto modifications = context.takeModificationsAfterErase();
+        ASSERT_EQ(modifications.size(), 3u);
+        EXPECT_EQ(modifications[0], (Nui::Detail::RangeStateInterval<long>{1, 3}));
+        EXPECT_EQ(modifications[1], (Nui::Detail::RangeStateInterval<long>{6, 6}));
+        EXPECT_EQ(modifications[2], (Nui::Detail::RangeStateInterval<long>{8, 9}));
+    }
+
+    TEST_F(TestRangeTracking, ResetForgetsModificationsNextToAnErase)
+    {
+        RangeEventContext context;
+        context.insertModificationRange(0l, 0l, RangeOperationType::Modify);
+        context.insertModificationRange(2l, 2l, RangeOperationType::Erase);
+        EXPECT_TRUE(context.hasModifications());
+
+        context.reset();
+
+        EXPECT_FALSE(context.hasModifications());
+        EXPECT_TRUE(context.isInDefaultState());
+    }
+
+    TEST_F(TestRangeTracking, DelayedListenerCanChangeARowWhileAPendingRowIsErased)
+    {
+        Nui::val parent;
+        Observed<int> trigger{0};
+        auto rows = makeRows<std::vector>(3);
+        rangeTextBodyRender(rows, parent);
+        const auto remover = smartListen(trigger, [&rows](int) {
+            rows[0] = "changed";
+        });
+
+        rows.push_back("4");
+        trigger = 1;
+        // Applies the pending row first, and the listener is called at the end of that.
+        rows.pop_back();
+
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(rows.value(), (std::vector<std::string>{"changed", "2", "3"}));
+        rowParityTest(rows, parent);
+    }
+
+    TEST_F(TestRangeTracking, RowCanBeAssignedToItself)
+    {
+        Nui::val parent;
+        auto rows = makeRows<std::vector>(3);
+        rangeTextBodyRender(rows, parent);
+
+        rows.push_back("4");
+        rows[1] = rows.value()[1];
+
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(rows.value(), (std::vector<std::string>{"1", "2", "3", "4"}));
+        rowParityTest(rows, parent);
+    }
+
+    TEST_F(TestRangeOwnedRows, EveryOrderOfThreeChangesWhileEveryRowHasAPendingChange)
+    {
+        struct Change
+        {
+            std::string name;
+            std::function<void(Rows&)> apply;
+        };
+        const auto last = [](Rows const& rows) {
+            return rows.size() - 1;
+        };
+        const std::vector<Change> changes{
+            {"replace first",
+             [&](Rows& rows) {
+                 rows[0] = makeRow();
+             }},
+            {"replace last",
+             [&](Rows& rows) {
+                 rows[last(rows)] = makeRow();
+             }},
+            {"replace last through reference",
+             [&](Rows& rows) {
+                 *rows[last(rows)] = makeRow();
+             }},
+            {"replace all",
+             [&](Rows& rows) {
+                 for (std::size_t i = 0; i != rows.size(); ++i)
+                     rows[i] = makeRow();
+             }},
+            {"erase first",
+             [&](Rows& rows) {
+                 rows.erase(rows.cbegin());
+             }},
+            {"erase second to last",
+             [&](Rows& rows) {
+                 rows.erase(rows.cend() - 2);
+             }},
+            {"erase last",
+             [&](Rows& rows) {
+                 rows.pop_back();
+             }},
+            {"erase last two",
+             [&](Rows& rows) {
+                 rows.resize(rows.size() - 2);
+             }},
+            {"insert first",
+             [&](Rows& rows) {
+                 rows.insert(rows.cbegin(), makeRow());
+             }},
+            {"insert last",
+             [&](Rows& rows) {
+                 rows.push_back(makeRow());
+             }},
+            {"swap first and last",
+             [&](Rows& rows) {
+                 rows.swap(0, last(rows));
+             }},
+            {"move last to first",
+             [&](Rows& rows) {
+                 rows.move(last(rows), 0);
+             }},
+        };
+
+        for (auto const& first : changes)
+        {
+            for (auto const& second : changes)
+            {
+                for (auto const& third : changes)
+                {
+                    Rows rows;
+                    fillAndRender(rows, 7);
+                    for (auto const* change : {&first, &second, &third})
+                    {
+                        changeEveryLabel(rows);
+                        change->apply(rows);
+                    }
+                    globalEventContext.executeActiveEventsImmediately();
+
+                    expectShown(rows);
+                    ASSERT_FALSE(HasFailure()) << first.name << ", " << second.name << ", " << third.name;
+                }
+            }
+        }
+    }
+
+    TEST_F(TestRangeOwnedRows, OnlyNewRowsThatStayAreRendered)
+    {
+        struct Case
+        {
+            std::string name;
+            std::function<void(Rows&)> apply;
+            int rendered;
+        };
+        const std::vector<Case> cases{
+            {"replace and erase the same row",
+             [&](Rows& rows) {
+                 rows[3] = makeRow();
+                 rows.pop_back();
+             },
+             0},
+            {"replace every row and erase all but the first",
+             [&](Rows& rows) {
+                 for (std::size_t i = 0; i != rows.size(); ++i)
+                     rows[i] = makeRow();
+                 rows.erase(rows.cbegin() + 1, rows.cend());
+             },
+             1},
+            {"replace a row and erase one before it",
+             [&](Rows& rows) {
+                 rows[2] = makeRow();
+                 rows.erase(rows.cbegin());
+             },
+             1},
+            {"replace a row and erase one after it",
+             [&](Rows& rows) {
+                 rows[0] = makeRow();
+                 rows.erase(rows.cbegin() + 2);
+             },
+             1},
+            {"insert a row and replace another",
+             [&](Rows& rows) {
+                 rows.push_back(makeRow());
+                 rows[0] = makeRow();
+             },
+             2},
+        };
+        for (auto const& [name, apply, rendered] : cases)
+        {
+            Rows rows;
+            fillAndRender(rows, 4);
+            apply(rows);
+            globalEventContext.executeActiveEventsImmediately();
+            EXPECT_EQ(rendered_, rendered) << name;
+            expectShown(rows);
+        }
+    }
+
+    TEST_F(TestRangeOwnedRows, ListenerCanChangeTheListWhenAReplacedRowAppliesPendingChanges)
+    {
+        Rows rows;
+        Observed<int> trigger{0};
+        fillAndRender(rows, 3);
+        // Enough rows for the list to get new memory.
+        listen(trigger, [&](int) {
+            for (int i = 0; i != 50; ++i)
+                rows.push_back(makeRow());
+        });
+
+        rows.push_back(makeRow());
+        trigger = 1;
+        rows[0] = makeRow();
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(rows.size(), 54u);
+        expectShown(rows);
+    }
+
+    TEST_F(TestRangeOwnedRows, NothingIsUpdatedWhileRowsAreReplacedAndErased)
+    {
+        Rows rows;
+        Observed<int> trigger{0};
+        int listenerCalls = 0;
+        fillAndRender(rows, 5);
+        listen(trigger, [&](int) {
+            ++listenerCalls;
+        });
+
+        trigger = 1;
+        rows[1] = makeRow();
+        rows[3] = makeRow();
+        rows.erase(rows.cbegin());
+        rows.pop_back();
+        EXPECT_EQ(listenerCalls, 0);
+        EXPECT_EQ(rendered_, 0);
+
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(listenerCalls, 1);
+        EXPECT_EQ(rendered_, 2);
+        expectShown(rows);
+    }
+
+    TEST_F(TestRangeOwnedRows, ListenerCanChangeTheListAfterARowWasReplacedAndAnotherErased)
+    {
+        const std::vector<std::function<void(Rows&, std::size_t)>> changes{
+            [this](Rows& rows, std::size_t where) {
+                rows[where] = makeRow();
+            },
+            [](Rows& rows, std::size_t where) {
+                rows.erase(rows.cbegin() + static_cast<std::ptrdiff_t>(where));
+            },
+            [this](Rows& rows, std::size_t where) {
+                rows.insert(rows.cbegin() + static_cast<std::ptrdiff_t>(where), makeRow());
+            },
+        };
+        constexpr std::size_t rowCount = 4;
+        for (std::size_t i = 0; i != rowCount * rowCount * (rowCount - 1) * changes.size(); ++i)
+        {
+            const auto replaced = i % rowCount;
+            const auto erased = i / rowCount % rowCount;
+            const auto changedByListener = i / rowCount / rowCount % (rowCount - 1);
+            auto const& change = changes[i / rowCount / rowCount / (rowCount - 1)];
+
+            Rows rows;
+            Observed<int> trigger{0};
+            fillAndRender(rows, static_cast<int>(rowCount));
+            listen(trigger, [&](int) {
+                change(rows, changedByListener);
+            });
+
+            trigger = 1;
+            rows[replaced] = makeRow();
+            rows.erase(rows.cbegin() + static_cast<std::ptrdiff_t>(erased));
+            globalEventContext.executeActiveEventsImmediately();
+            expectShown(rows);
+            ASSERT_FALSE(HasFailure()) << "replaced " << replaced << ", erased " << erased << ", change " << i;
+        }
+    }
+
+    TEST_F(TestRangeOwnedRows, RowsCanUpdateThePageWhenTheyAreDestroyed)
+    {
+        constexpr std::size_t rowCount = 5;
+        for (std::size_t replaced = 0; replaced != rowCount; ++replaced)
+        {
+            for (std::size_t erased = 0; erased != rowCount; ++erased)
+            {
+                for (std::size_t count = 1; erased + count <= rowCount; ++count)
+                {
+                    Rows rows;
+                    fillAndRender(rows, static_cast<int>(rowCount));
+                    changeEveryLabel(rows);
+                    rows[replaced] = makeRow();
+                    int destroyed = 0;
+                    for (std::size_t i = erased; i != erased + count; ++i)
+                    {
+                        rows.value()[i]->label->onDestroy = [&destroyed]() {
+                            ++destroyed;
+                            globalEventContext.executeActiveEventsImmediately();
+                        };
+                    }
+                    const auto first = rows.cbegin() + static_cast<std::ptrdiff_t>(erased);
+                    rows.erase(first, first + static_cast<std::ptrdiff_t>(count));
+                    EXPECT_EQ(destroyed, static_cast<int>(count));
+
+                    globalEventContext.executeActiveEventsImmediately();
+                    expectShown(rows);
+                    ASSERT_FALSE(HasFailure())
+                        << "replaced " << replaced << ", erased " << count << " rows from " << erased;
+                }
+            }
+        }
+    }
+
+    TEST_F(TestRangeTracking, ComponentCanChangeAnotherRowAndEraseItsOwn)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        // Shown by the element of its row, which is the only owner.
+        struct Component
+        {
+            Observed<bool> open{false};
+        };
+        for (std::size_t changed = 0; changed != 3; ++changed)
+        {
+            for (std::size_t own = 0; own != 3; ++own)
+            {
+                Nui::val parent;
+                auto rows = makeRows<std::vector>(3);
+                std::vector<std::weak_ptr<Component>> components;
+                render(body{reference = parent}(range(rows), [&components](long long, auto const& row) {
+                    auto component = std::make_shared<Component>();
+                    components.push_back(component);
+                    return div{}(observe(component->open), [component, row]() {
+                        return row;
+                    });
+                }));
+
+                rows[changed] = "changed";
+                rows.erase(rows.cbegin() + static_cast<std::ptrdiff_t>(own));
+                // Code of the component that made these changes can still be running.
+                EXPECT_FALSE(components[own].expired()) << changed << ", " << own;
+
+                globalEventContext.executeActiveEventsImmediately();
+                EXPECT_TRUE(components[own].expired()) << changed << ", " << own;
+                rowParityTest(rows, parent);
+            }
+        }
     }
 }
