@@ -741,6 +741,7 @@ namespace Nui::Tests
         EXPECT_TRUE(pageHas("BCA"));
     }
 
+    // Not guaranteed: listen must not change observed values. Can be removed when it gets in the way.
     TEST_F(TestRangeMoves, ListenerOfAnotherValueCanMoveRowsDuringAnUpdate)
     {
         show("ABCDE");
