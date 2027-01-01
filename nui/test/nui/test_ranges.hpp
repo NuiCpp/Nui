@@ -3537,7 +3537,39 @@ namespace Nui::Tests
         textBodyParityTest(vec, parent);
     }
 
-    TEST_F(TestRanges, RendererWithRangeThatIsShownTwiceDoesNotRepeatRows)
+    // This is not allowed and only one of the two is updated, but it must not use freed memory.
+    TEST_F(TestRanges, RendererWithRangeThatIsShownTwiceIsReportedAndHarmless)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+
+        Observed<std::vector<char>> vec{{'A', 'B', 'C'}};
+        Observed<bool> isShown{true};
+        const Nui::ElementRenderer view = div{}(range(vec), [](long long, auto const& element) -> Nui::ElementRenderer {
+            return div{}(std::string{element});
+        });
+        render(body{}(div{}(view), div{}(observe(isShown), [&view](bool shown) -> Nui::ElementRenderer {
+                          return shown ? view : Nui::nil();
+                      })));
+#ifdef NDEBUG
+        globalEventContext.executeActiveEventsImmediately();
+#else
+        EXPECT_THROW(globalEventContext.executeActiveEventsImmediately(), std::runtime_error);
+#endif
+
+        vec.push_back('D');
+        globalEventContext.executeActiveEventsImmediately();
+        vec[0] = 'E';
+        vec.erase(vec.begin() + 1);
+        globalEventContext.executeActiveEventsImmediately();
+        isShown = false;
+        vec.push_back('F');
+        globalEventContext.executeActiveEventsImmediately();
+        vec.clear();
+        globalEventContext.executeActiveEventsImmediately();
+    }
+
+    TEST_F(TestRanges, RendererWithRangeCanMoveToAnotherPlaceInOneUpdate)
     {
         using Nui::Elements::div;
         using Nui::Elements::body;
@@ -3545,19 +3577,26 @@ namespace Nui::Tests
 
         Nui::val lastParent;
         Observed<std::vector<char>> vec{{'A', 'B', 'C'}};
+        Observed<bool> isLeft{true};
         const Nui::ElementRenderer view =
             div{reference = lastParent}(range(vec), [](long long, auto const& element) -> Nui::ElementRenderer {
                 return div{}(std::string{element});
             });
-        render(body{}(view, view));
+        const auto place = [&](bool left) {
+            return div{}(observe(isLeft), [&view, left](bool current) -> Nui::ElementRenderer {
+                return current == left ? view : Nui::nil();
+            });
+        };
+        render(body{}(place(true), place(false)));
 
-        vec.push_back('D');
-        globalEventContext.executeActiveEventsImmediately();
-        textBodyParityTest(vec, lastParent);
-
-        vec.erase(vec.begin());
-        globalEventContext.executeActiveEventsImmediately();
-        textBodyParityTest(vec, lastParent);
+        for (bool left : {false, true, false})
+        {
+            isLeft = left;
+            EXPECT_NO_THROW(globalEventContext.executeActiveEventsImmediately());
+            vec.push_back('D');
+            globalEventContext.executeActiveEventsImmediately();
+            textBodyParityTest(vec, lastParent);
+        }
     }
 
     TEST_F(TestRanges, RangeBeforeAnotherRangeIsUpdatedAfterTheOtherOneWasRenderedAnew)

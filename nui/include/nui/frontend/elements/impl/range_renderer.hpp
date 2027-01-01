@@ -3,6 +3,7 @@
 #include <nui/event_system/range.hpp>
 #include <nui/event_system/event_context.hpp>
 #include <nui/frontend/dom/element_fwd.hpp>
+#include <nui/utility/assert.hpp>
 #include <nui/utility/scope_exit.hpp>
 #include <nui/utility/overloaded.hpp>
 #include <nui/utility/reverse_view.hpp>
