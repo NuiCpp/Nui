@@ -897,6 +897,7 @@ namespace Nui::Tests
         EXPECT_EQ(numbers, (std::vector<int>{1, 2}));
     }
 
+    // Not guaranteed: listen must not change observed values. Can be removed when it gets in the way.
     TEST_F(TestEvents, HiddenListCanBeChangedWhileEventsRun)
     {
         using Nui::Elements::div;

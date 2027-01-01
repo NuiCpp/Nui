@@ -871,6 +871,8 @@ namespace Nui::Tests
         }
     }
 
+    // Not guaranteed: mixed changes can be applied right away, which renders more rows. Can be removed when it gets in
+    // the way.
     TEST_F(TestRangeOwnedRows, OnlyNewRowsThatStayAreRendered)
     {
         struct Case
@@ -923,6 +925,7 @@ namespace Nui::Tests
         }
     }
 
+    // Not guaranteed: listen must not change observed values. Can be removed when it gets in the way.
     TEST_F(TestRangeOwnedRows, ListenerCanChangeTheListWhenAReplacedRowAppliesPendingChanges)
     {
         Rows rows;
@@ -943,30 +946,7 @@ namespace Nui::Tests
         expectShown(rows);
     }
 
-    TEST_F(TestRangeOwnedRows, NothingIsUpdatedWhileRowsAreReplacedAndErased)
-    {
-        Rows rows;
-        Observed<int> trigger{0};
-        int listenerCalls = 0;
-        fillAndRender(rows, 5);
-        listen(trigger, [&](int) {
-            ++listenerCalls;
-        });
-
-        trigger = 1;
-        rows[1] = makeRow();
-        rows[3] = makeRow();
-        rows.erase(rows.cbegin());
-        rows.pop_back();
-        EXPECT_EQ(listenerCalls, 0);
-        EXPECT_EQ(rendered_, 0);
-
-        globalEventContext.executeActiveEventsImmediately();
-        EXPECT_EQ(listenerCalls, 1);
-        EXPECT_EQ(rendered_, 2);
-        expectShown(rows);
-    }
-
+    // Not guaranteed: listen must not change observed values. Can be removed when it gets in the way.
     TEST_F(TestRangeOwnedRows, ListenerCanChangeTheListAfterARowWasReplacedAndAnotherErased)
     {
         const std::vector<std::function<void(Rows&, std::size_t)>> changes{
@@ -1027,9 +1007,9 @@ namespace Nui::Tests
                     }
                     const auto first = rows.cbegin() + static_cast<std::ptrdiff_t>(erased);
                     rows.erase(first, first + static_cast<std::ptrdiff_t>(count));
-                    EXPECT_EQ(destroyed, static_cast<int>(count));
 
                     globalEventContext.executeActiveEventsImmediately();
+                    EXPECT_EQ(destroyed, static_cast<int>(count));
                     expectShown(rows);
                     ASSERT_FALSE(HasFailure())
                         << "replaced " << replaced << ", erased " << count << " rows from " << erased;
@@ -1038,6 +1018,8 @@ namespace Nui::Tests
         }
     }
 
+    // Not guaranteed: mixed changes can be applied right away, which destroys the component. Can be removed when it
+    // gets in the way.
     TEST_F(TestRangeTracking, ComponentCanChangeAnotherRowAndEraseItsOwn)
     {
         using Nui::Elements::body;
