@@ -998,4 +998,87 @@ namespace Nui::Tests
         rows.erase(rows.begin() + 1);
         expectRows();
     }
+
+    TEST_F(TestEvents, ListenerCanChangeWhatAnEarlierElementShows)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Nui::Observed<std::string> theme{"dark"};
+        Nui::Observed<int> number{0};
+        render(body{reference = parent}(div{class_ = theme}()));
+        Nui::listen(number, [&theme](int value) {
+            theme = "theme" + std::to_string(value);
+        });
+        const auto shownTheme = [&parent]() {
+            return parent["children"][0]["attributes"]["class"].as<std::string>();
+        };
+
+        number = 1;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownTheme(), "theme1");
+
+        // The attribute has already been updated when the listener changes it again.
+        theme = "light";
+        number = 2;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownTheme(), "theme2");
+
+        theme = "blue";
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownTheme(), "blue");
+    }
+
+    TEST_F(TestEvents, ListenerCanChangeAnEarlierList)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Nui::Observed<std::vector<std::string>> rows{std::vector<std::string>{"1", "2", "3"}};
+        Nui::Observed<int> number{0};
+        render(body{reference = parent}(range(rows), [](long long, std::string const& row) -> Nui::ElementRenderer {
+            return div{}(row);
+        }));
+        Nui::listen(number, [&rows](int value) {
+            rows.push_back(std::to_string(value));
+            // Updates the page before it erases.
+            rows.erase(rows.begin());
+        });
+
+        for (int value : {4, 5})
+        {
+            number = value;
+            globalEventContext.executeActiveEventsImmediately();
+
+            ASSERT_EQ(parent["children"]["length"].as<long long>(), 3);
+            for (int i = 0; i != 3; ++i)
+                EXPECT_EQ(parent["children"][i]["textContent"].as<std::string>(), std::to_string(value - 2 + i));
+        }
+    }
+
+    TEST_F(TestEvents, ListenersThatChangeEachOthersValueDoNotBlock)
+    {
+        Nui::Observed<int> first{0};
+        Nui::Observed<int> second{0};
+        Nui::listen(first, [&second](int value) {
+            second = value;
+        });
+        Nui::listen(second, [&first](int value) {
+            first = value;
+        });
+
+        for (int value : {1, 2})
+        {
+            first = value;
+            globalEventContext.executeActiveEventsImmediately();
+            EXPECT_EQ(second.value(), value);
+        }
+        second = 3;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(first.value(), 3);
+    }
 }
