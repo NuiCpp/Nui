@@ -7,7 +7,7 @@
 #include <nui/event_system/listen.hpp>
 #include <nui/frontend/elements.hpp>
 #include <nui/frontend/attributes.hpp>
-
+#include <nui/frontend/elements/fragment.hpp>
 #include <deque>
 #include <list>
 #include <map>
@@ -21,6 +21,11 @@ namespace Nui::Tests
     class TestEventContexts : public CommonTestFixture
     {
       protected:
+        static std::string text(Nui::val const& element)
+        {
+            return element["textContent"].as<std::string>();
+        }
+
         /// Takes up the first ids of a context. They are called when an id of another context is used in this one.
         struct ManyListeners
         {
@@ -154,5 +159,91 @@ namespace Nui::Tests
 
         render(body{}());
         EXPECT_EQ(token.use_count(), 2);
+    }
+
+    TEST_F(TestEventContexts, ObservedChildrenAreUpdatedByTheContextsOfTheirValues)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using Nui::Elements::fragment;
+        using namespace Nui::Attributes;
+
+        EventContext context;
+        ManyListeners unrelated{context};
+        Observed<std::string> own{context, "a"};
+        const auto shared = std::make_shared<Observed<std::string>>(context, "a");
+        Observed<std::string> global{"x"};
+
+        const auto both = [](std::string const& first, std::string const& second) -> Nui::ElementRenderer {
+            return div{}(first + second);
+        };
+        Nui::val page;
+        render(
+            body{reference = page}(
+                div{}(own),
+                div{}(observe(own, global), both),
+                div{}(observe(global, shared), both),
+                div{}(fragment(observe(own, global), both))));
+        const auto childText = [&](int child) {
+            return text(page["children"][child]["children"][0]);
+        };
+
+        // More than once, because rendering the children also renews their events.
+        for (std::string const value : {"b", "c", "d"})
+        {
+            own = value;
+            *shared = value;
+            context.executeActiveEventsImmediately();
+            EXPECT_EQ(text(page["children"][0]), value);
+            EXPECT_EQ(childText(1), value + global.value());
+            EXPECT_EQ(childText(2), global.value() + value);
+            EXPECT_EQ(childText(3), value + global.value());
+
+            global = value + value;
+            globalEventContext.executeActiveEventsImmediately();
+            EXPECT_EQ(childText(1), value + global.value());
+            EXPECT_EQ(childText(2), global.value() + value);
+            EXPECT_EQ(childText(3), value + global.value());
+        }
+        EXPECT_EQ(unrelated.calls, 0);
+    }
+
+    TEST_F(TestEventContexts, ObservedChildrenLeaveNoEventInTheContextsOfTheirValues)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using Nui::Elements::fragment;
+
+        EventContext context;
+        Observed<int> own{context};
+        Observed<int> global;
+        Observed<bool> show{true};
+        const auto token = std::make_shared<int>();
+        render(body{}(div{}(observe(show), [&, token](bool isShown) -> Nui::ElementRenderer {
+            if (!isShown)
+                return div{}();
+            const auto child = [token](int, int) -> Nui::ElementRenderer {
+                return div{}();
+            };
+            return div{}(div{}(observe(own, global), child), fragment(observe(own, global), child));
+        })));
+
+        own = 1;
+        context.executeActiveEventsImmediately();
+        const auto countWhileShown = token.use_count();
+        show = false;
+        globalEventContext.executeActiveEventsImmediately();
+        const auto countWhileHidden = token.use_count();
+        EXPECT_LT(countWhileHidden, countWhileShown);
+
+        show = true;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(token.use_count(), countWhileShown);
+        // The element is removed while its children wait for an update.
+        own = 2;
+        show = false;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(token.use_count(), countWhileHidden);
+        context.executeActiveEventsImmediately();
     }
 }

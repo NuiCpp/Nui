@@ -88,6 +88,25 @@ namespace Nui
                 });
         }
 
+        bool usesOnlyGlobalContext() const
+        {
+            const auto isGlobal = Nui::overloaded{
+                [](IsObserved auto const& observed) {
+                    return observed.eventContext() == globalEventContext;
+                },
+                [](IsWeakObserved auto const& observed) {
+                    const auto shared = observed.lock();
+                    return !shared || shared->eventContext() == globalEventContext;
+                },
+            };
+
+            return std::apply(
+                [isGlobal](auto const&... observed) {
+                    return (isGlobal(observed) && ...);
+                },
+                observedValues_);
+        }
+
         std::tuple<Detail::ObservedAddReference_t<ObservedValues>...> const& observedValues() &
         {
             return observedValues_;

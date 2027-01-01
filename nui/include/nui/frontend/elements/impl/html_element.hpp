@@ -117,9 +117,13 @@ namespace Nui
 
                 // function is called when observed values change to refabricate the children. It holds itself only
                 // weakly: the event that calls it owns it, so it is released even when that event is removed uncalled.
-                auto childrenRefabricator = std::make_shared<std::function<void()>>();
+                auto childrenRefabricator = std::make_shared<std::function<bool()>>();
 
                 auto&& createdSelf = renderElement(gen, parentElement, self);
+
+                // The element only remembers the id of one event in the global context, which each rendering replaces.
+                // Events in other contexts are removed through unsetup_, so they stay as long as the element.
+                const bool replacesEvent = observedValues.usesOnlyGlobalContext();
 
                 using RenderInvokeResultType = Traits::FunctionTraits<decltype(elementRenderer)>::ReturnType;
                 auto render = [](auto& elementRenderer, auto const& observedValues) {
@@ -161,17 +165,22 @@ namespace Nui
                 *childrenRefabricator = [observedValues,
                                          elementRenderer,
                                          render,
+                                         replacesEvent,
                                          createdSelfWeak = std::weak_ptr<ElementType>(createdSelf),
-                                         childrenRefabricatorWeak = std::weak_ptr{childrenRefabricator}]() mutable {
+                                         childrenRefabricatorWeak =
+                                             std::weak_ptr{childrenRefabricator}]() mutable -> bool {
                     auto childrenRefabricator = childrenRefabricatorWeak.lock();
                     auto parent = createdSelfWeak.lock();
                     if (!childrenRefabricator || !parent || observedValues.isAnyExpired())
-                        return;
+                        return false;
 
                     // clear children
                     parent->clearChildren();
-                    parent->setChildrenEvent(
-                        Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak));
+                    if (replacesEvent)
+                    {
+                        parent->setChildrenEvent(
+                            Detail::makeChildrenUpdateEvent(observedValues, childrenRefabricator, createdSelfWeak));
+                    }
 
                     // regenerate children
                     if constexpr ((std::is_same_v<RenderInvokeResultType, std::string>))
@@ -184,7 +193,12 @@ namespace Nui
                     }
                     else
                         render(elementRenderer, observedValues)(*parent, Renderer{.type = RendererType::Append});
+                    return !replacesEvent;
                 };
+
+                // Before the children register theirs, so that they are not updated right before they are replaced.
+                if (!replacesEvent)
+                    Detail::attachLastingChildrenEvents(observedValues, childrenRefabricator, createdSelf);
 
                 (*childrenRefabricator)();
                 return createdSelf;
