@@ -101,7 +101,8 @@ them with `.modify()`, for example `map.modify()->emplace("a", 1)`.
 
 Changes are **queued**, not applied immediately.
 - **Inside event handlers** set on elements (`onClick = ...`, `"change"_event = ...`) -- flushed
-  automatically at handler end.
+  automatically at handler end. A part of the page with its own event context says which contexts are updated, see
+  "Parts with their own event context".
 - **Everywhere else** (timers, RPC and fetch callbacks, functions passed to JS with `Nui::bind`,
   `smartListen` callbacks) -- call manually:
   ```cpp
@@ -137,11 +138,89 @@ compile, use `text{shared}()` or `Nui::observe(shared)`.
 
 ### Setter sync policy
 
-Component / widget setters (`void Foo::bar(T value)`) must NOT call
-`Nui::globalEventContext.executeActiveEventsImmediately()` themselves, and must NOT use
+Who updates depends on the event context of the values that a setter changes.
+
+**Values in the global context (the normal case): the caller updates.** Setters (`void Foo::bar(T value)`) must
+NOT call `Nui::globalEventContext.executeActiveEventsImmediately()` themselves, and must NOT use
 `.modifyNow()` just to force a sync. Assign the `Observed` (or call `.modify()` if you need a
 full-range invalidation) and return. This lets callers batch several setters and pay the
 re-render cost once at the end, instead of per-field.
+
+**Values in a context of the component: the component updates.** Callers do not know that context, and an update of
+the global one does not include it. Keep the values private, and end every public function that changes them with an
+update of that context. Offer one function for what changes together, so that it is paid once:
+```cpp
+void setTitle(std::string title) {
+    title_ = std::move(title);
+    context_.sync();
+}
+void open(Options options) {   // dialog.open({.title = "Delete?", .text = name});
+    title_ = std::move(options.title);
+    text_ = std::move(options.text);
+    isOpen_ = true;
+    context_.sync();           // once for all three
+}
+```
+
+### Parts with their own event context
+
+A component can have its own `Nui::EventContext`. Updates of the page then do not touch it, and its own updates do
+not touch the page. Use it where that matters, for example for a large list whose mixed changes update early, or for
+a dialog. Everything else stays in the global context.
+
+```cpp
+#include <nui/frontend/utility/with_event_context.hpp>
+
+struct Dialog::Implementation {
+    Nui::EventContext context{};                           // first, the values refer to it
+    Nui::Observed<bool> isOpen{context, false};            // every kind of Observed takes the context first
+    Nui::Observed<std::vector<std::string>> files{context};
+};
+
+Nui::ElementRenderer Dialog::operator()() {
+    return Nui::withEventContext({impl_->context, Nui::globalEventContext}, div{}(
+        Nui::observe(impl_->isOpen),
+        [impl = impl_.get()](bool isOpen) -> Nui::ElementRenderer { /* ... */ }));
+}
+```
+
+- **Event handlers in the part update exactly the contexts that are given, in their order.** This includes handlers of
+  components that are used inside of it. The context of the part comes first.
+- **Give the `globalEventContext` as well when a handler can change values of the page.** That is the case for every
+  component that calls functions of its user, such as `onConfirm`. Without it the change is shown late, whenever
+  something else updates the page, and nothing reports that.
+- Give only the context of the part, `Nui::withEventContext(impl_->context, content)`, when its handlers change nothing
+  else and clicks in it must not show other waiting changes of the page.
+- A component does not know other contexts of its user. A function of the user that changes values of another part
+  updates that context itself.
+- The part can show its own values and global ones. Values of a third context are an error, debug builds report most
+  of them. Pass them as plain values instead.
+- A value that decides whether the part is shown, such as `isOpen`, belongs into the context of the part. Otherwise a
+  handler inside can only close it when it also updates the page.
+- **Content can be rendered once more after it should be gone**, when a value of another context decides that, because
+  the contexts are updated one after the other. Inside of `Nui::observe(selected)` use the value that the renderer was
+  called with, and do not read `selected` again:
+  ```cpp
+  // selected belongs to the page, status to the part. A click sets selected to nullptr.
+  Nui::observe(selected), [this](std::shared_ptr<Item> const& item) -> Nui::ElementRenderer {
+      if (!item)
+          return Nui::nil();
+      return Nui::withEventContext({context, Nui::globalEventContext}, div{}(
+          Nui::observe(status), [item](std::string const& text) -> Nui::ElementRenderer {
+              return span{}(item->name + text);   // not selected.value()->name, which can be null here
+          }));
+  }
+  ```
+- Parts can contain other parts. The contexts of the innermost one replace those of the outer one.
+- Content that a component takes from its caller belongs to the caller. Wrap it with the context of the caller,
+  `Nui::withEventContext(Nui::globalEventContext, content)` for the page.
+- The content of `Nui::BodyPortal`, `Nui::Delocalized` and standalone elements belongs to the global context, also
+  when they are made inside of a part. Wrap it where it is made. A `Nui::StableElement` belongs to the part that
+  rendered it first.
+- The `EventContext` has to outlive its `Observed` values and must not be moved, so keep it in the implementation of
+  a component, not in a class that is moved.
+- The same holds for rows: the page can update an element once more after its row was erased from a list of the part.
+  Let renderers of rows capture what they use by value or by `std::shared_ptr`.
 
 ---
 
@@ -982,6 +1061,7 @@ A generic lambda (`[](auto event)`) receives a plain `Nui::val`.
 #include <nui/frontend/utility/stabilize.hpp>              // Nui::stabilize: keep an element across rerenders
 #include <nui/frontend/utility/delocalized.hpp>            // Nui::Delocalized: move an element between slots
 #include <nui/frontend/utility/body_portal.hpp>            // Nui::BodyPortal: render into document.body
+#include <nui/frontend/utility/with_event_context.hpp>     // Nui::withEventContext: a part with its own event context
 #include <nui/frontend/dom/reference.hpp>                  // Nui::Dom::BasicElement
 #include <nui/frontend/val.hpp>                            // Nui::val (= emscripten::val)
 #include <nui/frontend/val_wrapper.hpp>                    // Nui::ValWrapper (base of event types)
@@ -1017,3 +1097,4 @@ A generic lambda (`[](auto event)`) receives a plain `Nui::val`.
 13. **Showing one range renderer twice** -- only the last element updates. Build a renderer per place.
 14. **Changing a container in its own `smartListen`** -- invalidates the position the caller is still using. Change something else instead.
 15. **Changing an `Observed` in a renderer** -- renderers only read. Change values in event handlers.
+16. **Giving a part only its own context when its handlers can change global values** -- the page shows the change late. Give `{context, Nui::globalEventContext}`, always when the component calls functions of its user.
