@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -59,6 +60,8 @@ namespace Nui::Tests
         {
             std::shared_ptr<Value> owned;
             std::string name;
+
+            bool operator==(Owner const&) const = default;
         };
 
         static std::shared_ptr<Value> makeValueThatUpdatesThePage()
@@ -497,6 +500,210 @@ namespace Nui::Tests
         EXPECT_EQ(page(), "a1 ");
     }
 
+    TEST_F(TestObservedMap, AssignedMapKeepsTheEntriesThatAreInBoth)
+    {
+        Unordered map;
+        for (auto const* key : {"a", "b", "c", "d"})
+            map.tryEmplace(key, 1, "x");
+        show(map);
+        rendered();
+        auto const* b = &map.value().at("b");
+
+        std::unordered_map<std::string, Value> next;
+        next.try_emplace("d", 2, "y");
+        next.try_emplace("e", 2, "y");
+        next.try_emplace("b", 2, "y");
+        map.assign(std::move(next), [](Value& value, Value const& newValue) {
+            value.text = newValue.text.value();
+        });
+        sync();
+
+        // Only the text is taken over here.
+        EXPECT_EQ(page(), "b1y d1y e2y ");
+        EXPECT_EQ(rendered(), 1);
+        EXPECT_EQ(map.value().size(), 3u);
+        EXPECT_EQ(&map.value().at("b"), b);
+
+        map.assign({}, [](Value&, Value&) {
+            FAIL() << "No entry stays.";
+        });
+        sync();
+        EXPECT_EQ(page(), "");
+        EXPECT_TRUE(map.value().empty());
+    }
+
+    TEST_F(TestObservedMap, AssignedEntriesAreShownInTheGivenOrder)
+    {
+        Ranked map;
+        map.tryEmplace("a", 1);
+        map.tryEmplace("b", 2);
+        map.tryEmplace("c", 3);
+        show(map);
+        rendered();
+
+        std::unordered_map<std::string, Value> next;
+        next.try_emplace("a", 9, "9");
+        next.try_emplace("b", 2, "2");
+        next.try_emplace("x", 4, "4");
+        next.try_emplace("c", 0, "0");
+        map.assign(std::move(next), [](Value& value, Value const& newValue) {
+            value.rank = newValue.rank;
+            value.text = newValue.text.value();
+        });
+        sync();
+        EXPECT_EQ(page(), "c30 b22 x44 a19 ");
+        EXPECT_EQ(rendered(), 1);
+    }
+
+    TEST_F(TestObservedMap, AssignedPlainValuesAreOnlyRenderedIfTheyDiffer)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        using Plain = std::map<std::string, std::string>;
+        ObservedMap<Plain> map;
+        render(body{reference = parent_}(range(map.rows()), [this](long long, auto const* entry) {
+            ++rendered_;
+            return div{}(entry->first + entry->second);
+        }));
+        map.assign(Plain{{"a", "1"}, {"b", "1"}, {"c", "1"}, {"d", "1"}});
+        sync();
+        EXPECT_EQ(getChildrenBodyTextConcat(parent_), "a1b1c1d1");
+        EXPECT_EQ(rendered(), 4);
+
+        map.assign(Plain{{"aa", "1"}, {"b", "1"}, {"c", "2"}, {"d", "1"}});
+        sync();
+        EXPECT_EQ(getChildrenBodyTextConcat(parent_), "aa1b1c2d1");
+        EXPECT_EQ(rendered(), 2);
+    }
+
+    TEST_F(TestObservedMap, MapCanBeAssignedWhileEntriesHavePendingChanges)
+    {
+        Ranked map;
+        for (int i = 0; i != 5; ++i)
+            map.tryEmplace(std::string(1, static_cast<char>('a' + i)), i);
+        show(map);
+        for (auto* entry : map.rows().value())
+            entry->second.text += "'";
+        map.tryEmplace("x", 2);
+        map.erase("a");
+
+        std::unordered_map<std::string, Value> next;
+        next.try_emplace("e", 1);
+        next.try_emplace("c", 2);
+        next.try_emplace("y", 3);
+        map.assign(std::move(next), [](Value& value, Value const& newValue) {
+            value.rank = newValue.rank;
+        });
+        sync();
+        EXPECT_EQ(page(), "e4' c2' y3 ");
+    }
+
+    TEST_F(TestObservedMap, ValueThatLeavesWithAnAssignmentCanReadTheMapAndUpdateThePage)
+    {
+        Unordered map;
+        for (auto const* key : {"a", "b", "c"})
+            map.tryEmplace(key, 1);
+        show(map);
+        std::size_t size = 0;
+        map.update("b", [&](Value& value) {
+            value.onDestroy = [&]() {
+                size = map.value().size();
+                sync();
+            };
+        });
+
+        std::unordered_map<std::string, Value> next;
+        next.try_emplace("c", 1);
+        next.try_emplace("d", 2);
+        map.assign(std::move(next), [](Value&, Value&) {});
+        sync();
+        EXPECT_EQ(page(), "c1 d2 ");
+        EXPECT_EQ(size, 2u);
+    }
+
+    TEST_F(TestObservedMap, AssignedPlainValueIsShownWhenTheOldOneUpdatesThePage)
+    {
+        ObservedMap<std::unordered_map<std::string, Owner>> map;
+        show(map);
+        map.tryEmplace("a", Owner{makeValueThatUpdatesThePage(), "old"});
+        sync();
+
+        std::unordered_map<std::string, Owner> next;
+        next.try_emplace("a", Owner{makeValueThatUpdatesThePage(), "new"});
+        map.assign(std::move(next));
+        sync();
+        EXPECT_EQ(page(), "new ");
+    }
+
+    TEST_F(TestObservedMap, RenderedEntriesAreInTheMapWhileItIsAssigned)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        using Plain = std::unordered_map<std::string, std::string>;
+        ObservedMap<Plain> map;
+        render(body{reference = parent_}(range(map.rows()), [&map](long long, auto const* entry) {
+            return div{}(map.value().at(entry->first));
+        }));
+        // Not shown yet, the assignment applies these first.
+        map.tryEmplace("a", "1");
+        map.tryEmplace("b", "1");
+        map.assign(Plain{{"b", "2"}, {"c", "2"}});
+        sync();
+        EXPECT_EQ(getChildrenBodyTextConcat(parent_), "22");
+    }
+
+    TEST_F(TestObservedMap, MapCanBeUsedAfterAnAssignmentThatThrew)
+    {
+        Ranked map;
+        map.tryEmplace("a", 1);
+        map.tryEmplace("b", 2);
+        map.tryEmplace("c", 3);
+        show(map);
+
+        std::unordered_map<std::string, Value> next;
+        next.try_emplace("c", 1);
+        next.try_emplace("x", 1);
+        EXPECT_THROW(
+            map.assign(
+                std::move(next),
+                [](Value&, Value&) {
+                    throw std::runtime_error{"no"};
+                }),
+            std::runtime_error);
+        map.tryEmplace("d", 4);
+        sync();
+        EXPECT_EQ(page(), "a1 b2 c3 d4 ");
+        EXPECT_EQ(map.value().size(), 4u);
+    }
+
+    TEST_F(TestObservedMap, AnotherOrderRendersNoRow)
+    {
+        using Map = std::unordered_map<std::string, Value>;
+        using Order = std::function<bool(Map::value_type const&, Map::value_type const&)>;
+        ObservedMap<Map, Order> map{Order{ByRank{}}};
+        map.tryEmplace("b", 1);
+        map.tryEmplace("c", 2);
+        map.tryEmplace("a", 3);
+        show(map);
+        EXPECT_EQ(page(), "b1 c2 a3 ");
+        rendered();
+
+        map.sortBy([](auto const& lhs, auto const& rhs) {
+            return lhs.first < rhs.first;
+        });
+        sync();
+        EXPECT_EQ(page(), "a3 b1 c2 ");
+        EXPECT_EQ(rendered(), 0);
+
+        map.tryEmplace("bb", 9);
+        sync();
+        EXPECT_EQ(page(), "a3 b1 bb9 c2 ");
+    }
+
     template <typename Map>
     void TestObservedMap::randomChanges(unsigned seed)
     {
@@ -512,7 +719,7 @@ namespace Nui::Tests
         for (int step = 0; step != 2000; ++step)
         {
             const auto key = std::string(1, static_cast<char>('a' + pick(25)));
-            switch (pick(5))
+            switch (pick(6))
             {
                 case 0:
                 case 1:
@@ -533,6 +740,25 @@ namespace Nui::Tests
                         value.rank = pick(9);
                     });
                     break;
+                case 5:
+                {
+                    std::unordered_map<std::string, Value> next;
+                    for (auto const& [other, value] : map.value())
+                    {
+                        if (pick(4) != 0)
+                            next.try_emplace(other, value.rank);
+                    }
+                    next.try_emplace(key, pick(9));
+                    map.assign(std::move(next), [&](Value& value, Value const&) {
+                        value.text = std::to_string(pick(9));
+                    });
+                    std::erase_if(added, [&map](std::string const& other) {
+                        return !map.value().contains(other);
+                    });
+                    if (std::find(added.begin(), added.end(), key) == added.end())
+                        added.push_back(key);
+                    break;
+                }
                 default:
                     sync();
                     std::string expected;
