@@ -95,7 +95,7 @@ To read elements use `items.value()[0]`. On a non-const `Observed` container, `*
 `items[0].get()` and `items.front()->member` mark the row as changed, even when they only read.
 
 `Observed<std::map>` and `Observed<std::unordered_map>` have no container functions of their own. Change
-them with `.modify()`, for example `map.modify()->emplace("a", 1)`.
+them with `.modify()`, for example `map.modify()->emplace("a", 1)`. `Nui::ObservedMap` has them, see "Maps" under "Range Rendering".
 
 ### Flushing updates
 
@@ -462,6 +462,36 @@ Nui::updateByKey(
 ```
 Each key should be there once. Use it only when nothing but the new list is known. For single changes use
 `push_back`, `erase`, `move` and so on, they need no comparison.
+
+### Maps
+
+An observed map renders all rows again for every change. `Nui::ObservedMap` only renders the rows of entries that
+change. It keeps the order of the page next to the map, as a list of pointers to the entries:
+```cpp
+#include <nui/event_system/observed_map.hpp>
+
+struct Operation {
+    std::string name;
+    Nui::Observed<int> progress{0};   // by value is fine, a map never moves its entries
+};
+Nui::ObservedMap<std::unordered_map<std::string, Operation>> operations;
+
+div{}(Nui::range(operations.rows()), [](long long, auto* entry) -> Nui::ElementRenderer {
+    return div{}(span{}(entry->second.name), span{}(entry->second.progress));
+})
+
+operations.tryEmplace(id, "Download");   // false if the key is there already
+operations.erase(id);
+operations.update(id, [](auto& operation) { operation.progress = 50; });    // Observed members, renders no row
+operations.modify(id, [](auto& operation) { operation.name = "Upload"; });  // anything else, renders its row again
+```
+- New entries are shown last. A `std::map` is shown in the order of its keys.
+- The second template argument is another order, a type that is called with two entries:
+  `struct ByName { bool operator()(auto const& a, auto const& b) const { return a.second.name < b.second.name; } };`.
+  Entries move when `update` or `modify` changes their place. Change what the order depends on only with functions of
+  the map.
+- `operations.value()` is the map, to read it. Keep `entry` only as long as the entry is in the map, and in event
+  handlers use a copy of the key.
 
 ### Rows that contain `Observed` members
 
