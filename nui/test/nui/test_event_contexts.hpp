@@ -11,6 +11,7 @@
 #include <deque>
 #include <list>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -245,5 +246,23 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
         EXPECT_EQ(token.use_count(), countWhileHidden);
         context.executeActiveEventsImmediately();
+    }
+
+    TEST_F(TestEventContexts, UpdateCanDestroyTheOwnerOfItsContext)
+    {
+        struct Component
+        {
+            EventContext context;
+            Observed<int> step{context};
+            ListenRemover<Observed<int>> remover;
+        };
+        auto component = std::make_unique<Component>();
+        component->remover = smartListen(component->step, [&component](int) {
+            component.reset();
+        });
+
+        component->step = 1;
+        component->context.executeActiveEventsImmediately();
+        EXPECT_EQ(component, nullptr);
     }
 }
