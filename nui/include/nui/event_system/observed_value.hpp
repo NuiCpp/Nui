@@ -711,15 +711,16 @@ namespace Nui
         using ModifiableObserved<ContainerT, Tags>::contained_;
 
       public:
-        explicit ObservedContainer(CustomEventContextFlag_t, EventContext& ctx)
-            : ModifiableObserved<ContainerT, Tags>{CustomEventContextFlag, ctx}
+        explicit ObservedContainer(EventContext& ctx)
+            : ModifiableObserved<ContainerT, Tags>{ctx}
         {}
         explicit ObservedContainer()
             : ModifiableObserved<ContainerT, Tags>{}
         {}
         template <typename T = ContainerT>
-        explicit ObservedContainer(CustomEventContextFlag_t, EventContext& ctx, T&& t)
-            : ModifiableObserved<ContainerT, Tags>{CustomEventContextFlag, ctx, std::forward<T>(t)}
+        requires std::constructible_from<ContainerT, T>
+        ObservedContainer(EventContext& ctx, T&& t)
+            : ModifiableObserved<ContainerT, Tags>{ctx, std::forward<T>(t)}
         {}
         template <typename T = ContainerT>
         requires std::constructible_from<ContainerT, T>
@@ -1559,6 +1560,9 @@ namespace Nui
      * They refer to the object they were made for, so it has to outlive them. Avoid moving an observed value that is
      * already in use: only the contained value is moved, and everything that uses the old object stays with it. If the
      * owner has to change, use a std::shared_ptr<Observed<T>> and pass that to elements and listeners instead.
+     *
+     * An event context can be given as the first argument, the default is the globalEventContext. Changes are then
+     * shown by an update of that context. The context object has to outlive the observed value and must not be moved.
      *
      * Changes of a container are shown after the next update at the latest. When exactly is undefined if insertions,
      * erasures, moves and other changes are mixed: earlier changes can be applied right away, which also calls
