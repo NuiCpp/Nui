@@ -56,6 +56,7 @@ namespace Nui::Attributes
          */
         inline std::function<void()> makeEventRemover(EventContext const& context, EventContext::EventIdType eventId)
         {
+            Nui::Detail::assertUsableInRenderedPart(context);
             return [context = context, eventId]() mutable {
                 context.removeEvent(eventId);
             };

@@ -872,6 +872,38 @@ namespace Nui::Tests
         }
     }
 
+#ifndef NDEBUG
+    TEST_F(TestEventContexts, PartReportsValuesOfAThirdContext)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        EventContext context;
+        EventContext third;
+        Observed<std::string> text{third};
+        Observed<std::vector<int>> rows{third};
+        const auto row = [](long long, int) -> Nui::ElementRenderer {
+            return div{}();
+        };
+
+        EXPECT_THROW(render(body{}(withEventContext(context, div{id = text}()))), std::runtime_error);
+        EXPECT_THROW(render(body{}(withEventContext(context, div{}(text)))), std::runtime_error);
+        EXPECT_THROW(render(body{}(withEventContext(context, div{}(range(rows), row)))), std::runtime_error);
+
+        // Event handlers update the other contexts of a part, but it does not show their values.
+        EXPECT_THROW(render(body{}(withEventContext({context, third}, div{}(text)))), std::runtime_error);
+        EXPECT_THROW(render(body{}(withEventContext({globalEventContext, context}, div{}(text)))), std::runtime_error);
+        EXPECT_THROW(withEventContext(std::vector<EventContext>{}, div{}()), std::runtime_error);
+
+        // The errors left events behind, which keep the context alive.
+        third.reset();
+
+        // Outside of parts every context can be used.
+        render(body{}(div{id = text}(text), div{}(range(rows), row)));
+    }
+#endif
+
     TEST_F(TestEventContexts, ListOnlyUpdatesItsOwnContextByItself)
     {
         using Nui::Elements::div;
