@@ -79,6 +79,8 @@ jobs:
 
       - name: Render the basic example in Chrome
         working-directory: ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}}
+        # Without --single-threaded Chrome may print the page before the WebAssembly is compiled.
         run: |
-          google-chrome --headless --virtual-time-budget=10000 --dump-dom "file://$PWD/module_basic-example/bin/index.html" > page.html
-          grep -F '<li data-index="1">Item 2</li>' page.html
+          google-chrome --headless --virtual-time-budget=10000 --js-flags=--single-threaded --dump-dom "file://$PWD/module_basic-example/bin/index.html" > page.html
+          tail -c 300 page.html
+          grep -qF '<li data-index="1">Item 2</li>' page.html
