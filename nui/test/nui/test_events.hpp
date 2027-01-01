@@ -830,4 +830,172 @@ namespace Nui::Tests
         context.executeActiveEventsImmediately();
         EXPECT_EQ(calls, 4);
     }
+
+    TEST_F(TestEvents, ListenerCanExecuteTheOtherEvents)
+    {
+        Nui::Observed<int> number{0};
+        Nui::Observed<int> other{0};
+        std::vector<std::string> calls;
+        Nui::listen(number, [&calls](int) {
+            calls.push_back("before");
+            globalEventContext.executeActiveEventsImmediately();
+            calls.push_back("after");
+        });
+        Nui::listen(other, [&calls](int) {
+            calls.push_back("other");
+        });
+
+        number = 1;
+        other = 1;
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(calls, (std::vector<std::string>{"before", "other", "after"}));
+        EXPECT_FALSE(globalEventContext.isExecutingEvents());
+    }
+
+    TEST_F(TestEvents, EventsStillRunAfterAListenerThrew)
+    {
+        Nui::Observed<int> number{0};
+        Nui::Observed<int> other{0};
+        bool throws = true;
+        std::vector<int> numbers;
+        std::vector<int> others;
+        Nui::listen(number, [&](int value) {
+            if (std::exchange(throws, false))
+                throw std::runtime_error{"listener failed"};
+            numbers.push_back(value);
+        });
+        Nui::listen(other, [&others](int value) {
+            others.push_back(value);
+        });
+
+        number = 1;
+        other = 1;
+        EXPECT_THROW(globalEventContext.executeActiveEventsImmediately(), std::runtime_error);
+        EXPECT_FALSE(globalEventContext.isExecutingEvents());
+
+        number = 2;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(numbers, std::vector<int>{2});
+        EXPECT_EQ(others, std::vector<int>{1});
+    }
+
+    TEST_F(TestEvents, EventExecutedOnItsOwnIsNotExecutedAgain)
+    {
+        Nui::Observed<int> number{0};
+        std::vector<int> numbers;
+        const auto id = Nui::listen(number, [&numbers](int value) {
+            numbers.push_back(value);
+        });
+
+        number = 1;
+        globalEventContext.executeEvent(id);
+        globalEventContext.executeActiveEventsImmediately();
+        number = 2;
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(numbers, (std::vector<int>{1, 2}));
+    }
+
+    TEST_F(TestEvents, HiddenListCanBeChangedWhileEventsRun)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using Nui::Elements::span;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Nui::Observed<std::vector<std::string>> rows{std::vector<std::string>{"1", "2", "3"}};
+        Nui::Observed<bool> show{true};
+        Nui::ElementRenderer list = div{}(range(rows), [](long long, std::string const& row) -> Nui::ElementRenderer {
+            return div{}(row);
+        });
+        render(body{reference = parent}(observe(show), [&]() -> Nui::ElementRenderer {
+            if (show.value())
+                return list;
+            return span{}();
+        }));
+        listen(show, [&](bool visible) {
+            if (visible)
+                return;
+            rows.push_back("4");
+            rows[0] = "5";
+            rows.erase(rows.begin() + 1);
+        });
+
+        show = false;
+        globalEventContext.executeActiveEventsImmediately();
+        show = true;
+        globalEventContext.executeActiveEventsImmediately();
+
+        ASSERT_EQ(parent["children"][0]["children"]["length"].as<long long>(), 3);
+        for (int i = 0; i != 3; ++i)
+        {
+            EXPECT_EQ(
+                parent["children"][0]["children"][i]["textContent"].as<std::string>(),
+                rows.value()[static_cast<std::size_t>(i)]);
+        }
+    }
+
+    TEST_F(TestEvents, ListIsRenderedAnewAfterARowThrew)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        bool throws = false;
+        Nui::Observed<std::vector<std::string>> rows{std::vector<std::string>{"1", "2"}};
+        render(body{reference = parent}(range(rows), [&](long long, std::string const& row) -> Nui::ElementRenderer {
+            if (std::exchange(throws, false))
+                throw std::runtime_error{"row failed"};
+            return div{}(row);
+        }));
+
+        throws = true;
+        rows.push_back("3");
+        EXPECT_THROW(globalEventContext.executeActiveEventsImmediately(), std::runtime_error);
+        rows.erase(rows.begin());
+        globalEventContext.executeActiveEventsImmediately();
+
+        ASSERT_EQ(parent["children"]["length"].as<long long>(), 2);
+        EXPECT_EQ(parent["children"][0]["textContent"].as<std::string>(), "2");
+        EXPECT_EQ(parent["children"][1]["textContent"].as<std::string>(), "3");
+    }
+
+    TEST_F(TestEvents, ComponentCanUpdateThePageWhenItIsDestroyedWithItsRow)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::body;
+        using namespace Nui::Attributes;
+
+        struct Component
+        {
+            ~Component()
+            {
+                globalEventContext.executeActiveEventsImmediately();
+            }
+        };
+
+        Nui::val parent;
+        Nui::Observed<std::vector<std::string>> rows{std::vector<std::string>{"1", "2", "3", "4"}};
+        render(body{reference = parent}(range(rows), [](long long, std::string const& row) -> Nui::ElementRenderer {
+            auto component = std::make_shared<Component>();
+            return div{reference = [component](std::weak_ptr<Nui::Dom::BasicElement>) {}}(row);
+        }));
+        const auto expectRows = [&]() {
+            globalEventContext.executeActiveEventsImmediately();
+            ASSERT_EQ(parent["children"]["length"].as<long long>(), static_cast<long long>(rows.size()));
+            for (std::size_t i = 0; i != rows.size(); ++i)
+                EXPECT_EQ(parent["children"][i]["textContent"].as<std::string>(), rows.value()[i]);
+        };
+
+        rows[0] = "5";
+        rows[2] = "6";
+        expectRows();
+
+        rows.erase(rows.begin());
+        rows.erase(rows.begin() + 1);
+        expectRows();
+    }
 }
