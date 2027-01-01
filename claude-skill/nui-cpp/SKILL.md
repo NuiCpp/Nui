@@ -109,7 +109,8 @@ Changes are **queued**, not applied immediately.
   ```
 
 A container can also update the page **earlier**. When different kinds of changes are mixed, for example
-`rows[0] = x; rows.push_back(y);`, the first one is applied before the second is made. That update can
+`rows[0] = x; rows.push_back(y);`, the first one can be applied before the second is made. When that
+happens is undefined, so do not rely on it, nor on the changes waiting for each other. Such an update can
 remove elements and destroy the components they own, so do not pass a change something that only the
 current page content keeps alive.
 
