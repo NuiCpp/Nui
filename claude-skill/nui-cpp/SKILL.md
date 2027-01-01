@@ -66,6 +66,7 @@ Nui::Observed<std::vector<std::string>> items;
 |---|---|---|
 | Mutate + track change | `items.push_back("x")` | Queues UI update |
 | Change one element | `items[0] = "x"` | Queues an update of that row |
+| Reorder | `items.swap(1, 4)`, `items.move(5, 0)` | Queues moving the rendered rows, they are not rendered again |
 | Add or subtract | `count += 2`, `count -= 1`, `++count` | Queues UI update |
 | Assign only if different | `count.assignChecked(5)` | Queues UI update if the value changed |
 | Mutate silently | `items.value().push_back("x")` | No UI update |
@@ -345,11 +346,24 @@ div{}(Nui::range(items), std::move(row))
 | `Nui::range(container, observedA, ...)` | Changes of the given `Observed` values, which render all rows again. The container has to outlive the range |
 | `Nui::range(container)` | Nothing. A temporary is moved into the range, anything else has to outlive it |
 
+### Moving rows
+
+`swap(i, j)` and `move(from, to)` of an observed `std::vector`, `std::deque` or `std::string` move the rendered
+rows along, so they keep what was typed into them. Focus and scroll position are only kept where the browser has
+`moveBefore`, which WebKitGTK does not. `to` is the index after the move.
+```cpp
+items.swap(1, 4);
+items.move(5, 0);   // to the front, the others shift by one
+```
+The renderer is not called for moved rows. An index it got as an argument keeps its old value, as after `insert`
+and `erase`, so use an id of the row in event handlers. `std::sort` and `std::swap` do not work on the rows of an
+observed container. Sort with `move`, or sort in `.modify()`, which renders all rows again.
+
 ### Rows that contain `Observed` members
 
 Elements refer to the `Observed` members of a row by address. If the rows are stored by value, that address
-changes when a `std::vector` grows or when a row before it is erased. The page then shows the wrong values or
-uses freed memory. Hold such rows by `std::shared_ptr`:
+changes when a `std::vector` grows, when a row before it is erased or when rows are moved. The page then shows
+the wrong values or uses freed memory. Hold such rows by `std::shared_ptr`:
 ```cpp
 struct Row { Nui::Observed<std::string> name; };
 
@@ -982,7 +996,7 @@ A generic lambda (`[](auto event)`) receives a plain `Nui::val`.
 9. **Heavy includes in headers** -- keep `elements.hpp` / `attributes.hpp` out of component headers; put them in sources.
 10. **Fragments with reactive logic** -- fragments are removed and reinserted as a unit; deferred rerenders will append their contents to the back. Use only for static structure.
 11. **Discarding `ListenRemover`** -- `smartListen` is marked `[[nodiscard]]`. Discarding the returned `ListenRemover` immediately removes the listener. Always store it as a member or local that outlives the subscription.
-12. **Rows with `Observed` members stored by value** -- hold them by `std::shared_ptr`, otherwise growing or erasing moves them away from their elements.
+12. **Rows with `Observed` members stored by value** -- hold them by `std::shared_ptr`, otherwise growing, erasing or moving rows separates them from their elements.
 13. **Showing one range renderer twice** -- only the last element updates. Build a renderer per place.
 14. **Changing a container in its own `smartListen`** -- invalidates the position the caller is still using. Change something else instead.
 15. **Changing an `Observed` in a renderer** -- renderers only read. Change values in event handlers.
