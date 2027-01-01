@@ -231,11 +231,9 @@ namespace Nui
             // Applied while the erased rows still exist, because their elements can have pending changes of their own.
             if (operationType_ == RangeOperationType::Move)
                 return true;
-            if (operationType_ == RangeOperationType::Keep || operationType_ == RangeOperationType::Erase ||
-                fullRangeUpdate_ || disableOptimizations_ || trackedRanges_.empty())
+            if (operationType_ != RangeOperationType::Insert || fullRangeUpdate_ || disableOptimizations_ ||
+                trackedRanges_.empty())
                 return false;
-            if (operationType_ == RangeOperationType::Modify)
-                return eraseModificationFixup(low, high);
             return eraseInsertionFixup(low, high);
         }
         bool eraseNotify(std::size_t low, std::size_t high)
@@ -247,8 +245,13 @@ namespace Nui
         bool insertNotify() const
         {
             // Modifications are rendered from the container, an insertion would shift the rows they are read from.
-            return operationType_ == RangeOperationType::Modify && !fullRangeUpdate_ && !disableOptimizations_ &&
-                !trackedRanges_.empty();
+            return hasModifications() && !fullRangeUpdate_ && !disableOptimizations_;
+        }
+        /// Modifications that are rendered from the container at the next update.
+        bool hasModifications() const
+        {
+            return (operationType_ == RangeOperationType::Modify && !trackedRanges_.empty()) ||
+                !modificationsAfterErase_.empty();
         }
         /// @brief Done before rows are moved:
         /// @return true if the pending changes have to be applied first
@@ -276,6 +279,15 @@ namespace Nui
             {
                 operationType_ = type;
             }
+            else if (operationType_ == RangeOperationType::Modify && type == RangeOperationType::Erase)
+            {
+                // Tracked together. Applied one after the other, the elements of erased rows would still be there while
+                // events run, and they can have pending changes that read a row that is gone.
+                for (auto const& modification : trackedRanges_)
+                    modificationsAfterErase_.push_back(modification);
+                trackedRanges_.clear();
+                operationType_ = type;
+            }
             else if (operationType_ != type)
                 return InsertResult::PerformAndRetry;
 
@@ -301,6 +313,7 @@ namespace Nui
                 }
                 case RangeOperationType::Erase:
                 {
+                    eraseFromModifications(low, high);
                     if (nextEraseOverride_)
                     {
                         const auto eraseOverride = *nextEraseOverride_;
@@ -309,7 +322,7 @@ namespace Nui
                         // nothing is left to erase from the rendered children.
                         if (eraseOverride.high() < eraseOverride.low())
                         {
-                            if (trackedRanges_.empty())
+                            if (trackedRanges_.empty() && modificationsAfterErase_.empty())
                                 operationType_ = RangeOperationType::Keep;
                             break;
                         }
@@ -331,6 +344,7 @@ namespace Nui
         {
             trackedRanges_.clear();
             trackedMoves_.clear();
+            modificationsAfterErase_.clear();
             fullRangeUpdate_ = requireFullRangeUpdate;
             operationType_ = RangeOperationType::Keep;
         }
@@ -385,6 +399,11 @@ namespace Nui
         std::vector<std::pair<long, long>> takeMoves() noexcept
         {
             return std::exchange(trackedMoves_, {});
+        }
+        /// Modified rows at their index after all pending erases.
+        std::vector<Detail::RangeStateInterval<long>> takeModificationsAfterErase() noexcept
+        {
+            return std::exchange(modificationsAfterErase_, {});
         }
         RangeOperationType operationType() const noexcept
         {
@@ -512,83 +531,25 @@ namespace Nui
             return true;
         }
 
-        /**
-         * @brief This is necessary to remove previous modifies that are now erased.
-         *
-         * @param low
-         * @param high
-         */
-        bool eraseModificationFixup(long low, long high)
+        /// Keeps the modifications of the rows that are left. Those behind the erased rows move up with them.
+        void eraseFromModifications(long low, long high)
         {
-            auto range = Detail::RangeStateInterval<long>{low, high};
-
-            auto iter = trackedRanges_.overlap_find(range, false);
-
-            if (iter == trackedRanges_.end())
+            const auto count = high - low + 1;
+            for (auto& modification : modificationsAfterErase_)
             {
-                // If we dont have an overlap, there might still be a case where modifications exists
-                // after the erase. In that case we have to apply these changes immediately and retry the erase.
-                // (Shifting the previous modifications would work too, but is more expensive)
-                const auto lastInterval = *trackedRanges_.rbegin();
-
-                // If the erase interval is left of the last modification interval, we must apply the changes and
-                // retry. An overlap would have been found otherwise.
-                return high < lastInterval.low();
+                modification.reset(
+                    modification.low() < low ? modification.low() : std::max(modification.low() - count, low),
+                    modification.high() > high ? modification.high() - count : std::min(modification.high(), low - 1));
             }
-
-            // find all overlapping modifications and cut them
-            for (; iter != trackedRanges_.end(); iter = trackedRanges_.overlap_find(range, false))
-            {
-                const auto modInterval = *iter;
-                trackedRanges_.erase(iter);
-
-                // cut erasure from found modification interval:
-                // 1. erase is within modification interval:
-                if (modInterval.within(range))
-                {
-                    if (modInterval.low() < range.low())
-                        trackedRanges_.insert({modInterval.low(), range.low() - 1});
-                    if (range.high() < modInterval.high())
-                        trackedRanges_.insert({range.high() + 1, modInterval.high()});
-                    return true; // cannot overlap any further
-                }
-
-                if (modInterval.low() < range.low())
-                {
-                    // 2. erase starts within modification interval:
-                    trackedRanges_.insert({modInterval.low(), range.low() - 1});
-
-                    // reduce range to right part:
-                    range.low(range.low() + 1);
-                    if (range.low() > range.high())
-                        return true;
-                }
-                else if (range.high() < modInterval.high())
-                {
-                    // 3. erase ends within modification interval:
-                    trackedRanges_.insert({range.high() + 1, modInterval.high()});
-
-                    // reduce range to left part:
-                    range.high(range.high() - 1);
-                    if (range.low() > range.high())
-                        return true;
-                }
-                else if (range.within(modInterval))
-                {
-                    // 4. erase encompasses modification interval, only deletion is necessary:
-                    continue;
-                }
-                else
-                {
-                    NUI_ASSERT(false, "Overlap without overlapping?");
-                }
-            }
-            return true;
+            std::erase_if(modificationsAfterErase_, [](auto const& modification) {
+                return modification.high() < modification.low();
+            });
         }
 
       private:
         lib_interval_tree::interval_tree<Detail::RangeStateInterval<long>, Detail::IntervalTreeHook> trackedRanges_;
         std::vector<std::pair<long, long>> trackedMoves_{};
+        std::vector<Detail::RangeStateInterval<long>> modificationsAfterErase_{};
         RangeOperationType operationType_;
         std::optional<Detail::RangeStateInterval<long>> nextEraseOverride_;
         std::size_t fullRangeUpdateCount_{0};

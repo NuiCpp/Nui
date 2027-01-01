@@ -263,6 +263,7 @@ namespace Nui::Detail
             bool inBounds = true;
             // Before the ranges, because taking those resets the context.
             const auto trackedMoves = ownContext().takeMoves();
+            const auto modificationsAfterErase = ownContext().takeModificationsAfterErase();
             const auto operationType = ownContext().operationType();
             const auto ranges = ownContext().takeTrackedRanges();
             switch (operationType)
@@ -274,7 +275,7 @@ namespace Nui::Detail
                     inBounds = modifications(parent, ranges);
                     break;
                 case RangeOperationType::Erase:
-                    inBounds = erasures(parent, ranges);
+                    inBounds = erasures(parent, ranges) && modifications(parent, modificationsAfterErase);
                     break;
                 case RangeOperationType::Move:
                     inBounds = moves(parent, trackedMoves);

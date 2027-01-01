@@ -462,15 +462,11 @@ namespace Nui
             {
                 return *ref_;
             }
-            ReferenceWrapper& operator=(T&& val)
+            /// The old value is destroyed last. Tracking can execute events first, also those of an element that shows
+            /// something in the old value.
+            ReferenceWrapper& operator=(T val)
             {
-                *ref_ = std::move(val);
-                owner_->insertRangeChecked(pos_, pos_, RangeOperationType::Modify);
-                return *this;
-            }
-            ReferenceWrapper& operator=(T const& val)
-            {
-                *ref_ = val;
+                std::swap(*ref_, val);
                 owner_->insertRangeChecked(pos_, pos_, RangeOperationType::Modify);
                 return *this;
             }
@@ -1025,7 +1021,7 @@ namespace Nui
         iterator erase(iterator pos)
         {
             const auto distance = pos - begin();
-            eraseNotify(distance, distance);
+            const auto erased = eraseNotify(distance, distance);
             auto it = contained_.erase(pos.getWrapped());
             insertRangeChecked(distance, distance, RangeOperationType::Erase);
             return iterator{this, it};
@@ -1033,7 +1029,7 @@ namespace Nui
         iterator erase(const_iterator pos)
         {
             const auto distance = pos - cbegin();
-            eraseNotify(distance, distance);
+            const auto erased = eraseNotify(distance, distance);
             auto it = contained_.erase(pos);
             insertRangeChecked(distance, distance, RangeOperationType::Erase);
             return iterator{this, it};
@@ -1042,7 +1038,7 @@ namespace Nui
         {
             const auto distance = first - begin();
             const auto distance2 = std::distance(first, last);
-            eraseNotify(distance, distance + distance2 - 1);
+            const auto erased = eraseNotify(distance, distance + distance2 - 1);
             auto it = contained_.erase(first.getWrapped(), last.getWrapped());
             insertRangeChecked(distance, distance + distance2 - 1, RangeOperationType::Erase);
             return iterator{this, it};
@@ -1051,7 +1047,7 @@ namespace Nui
         {
             const auto distance = first - cbegin();
             const auto distance2 = std::distance(first, last);
-            eraseNotify(distance, distance + distance2 - 1);
+            const auto erased = eraseNotify(distance, distance + distance2 - 1);
             auto it = contained_.erase(first, last);
             insertRangeChecked(distance, distance + distance2 - 1, RangeOperationType::Erase);
             return iterator{this, it};
@@ -1106,7 +1102,7 @@ namespace Nui
         {
             if (contained_.empty())
                 return;
-            eraseNotify(size() - 1, size() - 1);
+            const auto erased = eraseNotify(size() - 1, size() - 1);
             contained_.pop_back();
             insertRangeChecked(size(), size(), RangeOperationType::Erase);
         }
@@ -1115,7 +1111,7 @@ namespace Nui
         {
             if (contained_.empty())
                 return;
-            eraseNotify(0, 0);
+            const auto erased = eraseNotify(0, 0);
             contained_.pop_front();
             insertRangeChecked(0, 0, RangeOperationType::Erase);
         }
@@ -1124,8 +1120,9 @@ namespace Nui
         resize(size_type count)
         {
             const auto sizeBefore = contained_.size();
+            std::vector<value_type> erased;
             if (count < sizeBefore)
-                eraseNotify(count, sizeBefore - 1);
+                erased = eraseNotify(count, sizeBefore - 1);
             else if (sizeBefore < count)
                 insertNotify();
             contained_.resize(count);
@@ -1145,8 +1142,9 @@ namespace Nui
         resize(size_type count, value_type const& fillValue)
         {
             const auto sizeBefore = contained_.size();
+            std::vector<value_type> erased;
             if (count < sizeBefore)
-                eraseNotify(count, sizeBefore - 1);
+                erased = eraseNotify(count, sizeBefore - 1);
             else if (sizeBefore < count)
                 insertNotify();
             contained_.resize(count, fillValue);
@@ -1397,18 +1395,37 @@ namespace Nui
             }
         }
 
-        void eraseNotify(std::size_t index, std::size_t high)
+        /// @return Rows that have to be kept until the erase is tracked. A destructor of a row can update the page,
+        /// which renders the pending modifications from the container. That must not happen while the container shifts
+        /// its rows.
+        [[nodiscard]] std::vector<value_type> eraseNotify(std::size_t index, std::size_t high)
         {
             bool anyFixup = false;
+            bool anyModification = false;
             forEachReaderContext([&](RangeEventContext& c) {
                 if (c.eraseNotify(index, high))
                     anyFixup = true;
+                if (c.hasModifications())
+                    anyModification = true;
             });
+            std::vector<value_type> erased;
             if (anyFixup) // FORCE update:
             {
                 update();
                 ObservedBase::eventContext_->executeActiveEventsImmediately();
             }
+            else if constexpr (
+                std::random_access_iterator<typename ContainerT::iterator> &&
+                std::is_move_constructible_v<value_type> && !std::is_trivially_destructible_v<value_type>)
+            {
+                if (anyModification)
+                {
+                    const auto first = contained_.begin() + static_cast<difference_type>(index);
+                    const auto last = contained_.begin() + static_cast<difference_type>(high + 1);
+                    erased.assign(std::make_move_iterator(first), std::make_move_iterator(last));
+                }
+            }
+            return erased;
         }
 
       protected:
@@ -1538,7 +1555,7 @@ namespace Nui
                 return *this;
             }
             const auto high = index + std::min(count, sizeBefore - index) - 1;
-            this->eraseNotify(index, high);
+            const auto erased = this->eraseNotify(index, high);
             this->contained_.erase(index, count);
             this->insertRangeChecked(index, high, RangeOperationType::Erase);
             return *this;
