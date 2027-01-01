@@ -28,6 +28,11 @@ namespace Nui::Dom::Browser
         parent.call<Nui::val>("appendChild", child);
     }
 
+    void moveBefore(Nui::val const& parent, Nui::val const& child, Nui::val const& next)
+    {
+        parent.call<Nui::val>("insertBefore", child, next);
+    }
+
     void setAttribute(Nui::val const& element, std::string_view name, std::string_view value)
     {
         element.call<Nui::val>("setAttribute", Nui::val{std::string{name}}, Nui::val{std::string{value}});
