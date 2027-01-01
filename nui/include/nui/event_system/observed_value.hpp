@@ -1316,8 +1316,9 @@ namespace Nui
                         return false;
                     for (auto& w : *sharedReaders)
                     {
+                        // Changes that no element rendered are left for a full range update.
                         if (auto r = w.lock())
-                            r->reset();
+                            r->reset(r->isFullRangeUpdate() || !r->isInDefaultState());
                     }
                     return true;
                 }});

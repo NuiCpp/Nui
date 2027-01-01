@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <vector>
 #include <optional>
+#include <utility>
 
 namespace Nui
 {
@@ -323,6 +324,14 @@ namespace Nui
         std::size_t fullRangeUpdateCount() const noexcept
         {
             return fullRangeUpdateCount_;
+        }
+        /// Replacing rows can destroy components that update the page, which resets this context. Until the changes are
+        /// rendered (reset), only a full range update is right.
+        auto takeTrackedRanges()
+        {
+            auto ranges = std::move(trackedRanges_);
+            reset(true);
+            return ranges;
         }
         bool isInDefaultState() const
         {
