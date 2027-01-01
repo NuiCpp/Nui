@@ -21,6 +21,11 @@ jobs:
       matrix:
         cxx_standard: [20, 23]
         clang_version: ["17", "18", "19", "20"]
+        include:
+          # Builds the browser part with 64 bit memory, all others use 32 bit.
+          - cxx_standard: 23
+            clang_version: "20"
+            emcc_cflags: -m64
 
     steps:
       - uses: actions/checkout@v3
@@ -65,6 +70,8 @@ jobs:
 
       - name: Build
         run: cmake --build ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}} --config ${{env.BUILD_TYPE}}
+        env:
+          EMCC_CFLAGS: ${{ matrix.emcc_cflags }}
 
       - name: Test
         working-directory: ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}}
