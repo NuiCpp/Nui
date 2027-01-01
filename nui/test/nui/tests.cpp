@@ -11,6 +11,7 @@
 #include "test_events.hpp"
 #include "test_event_contexts.hpp"
 #include "test_observed.hpp"
+#include "test_observed_map.hpp"
 #include "test_elements.hpp"
 #include "test_selectables_registry.hpp"
 #include "components/test_table.hpp"
