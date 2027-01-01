@@ -159,6 +159,14 @@ namespace Nui
             afterEffects_.clear();
         }
 
+        /**
+         * @brief Returns whether any event waits for the next execution.
+         */
+        bool hasActiveEvents() const
+        {
+            return registry_.hasSelected();
+        }
+
         bool isExecutingEvents() const
         {
             return executingEvents_;
