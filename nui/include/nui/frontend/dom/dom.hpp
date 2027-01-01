@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nui/core.hpp>
+#include <nui/event_system/rendered_context.hpp>
 #include <nui/frontend/elements/impl/html_element.hpp>
 #include <nui/frontend/dom/element.hpp>
 
@@ -22,6 +23,7 @@ namespace Nui::Dom
         template <typename T>
         void setBody(T&& body)
         {
+            const Nui::Detail::RenderedContextScope scope{globalEventContext};
             root().replaceElement(std::forward<T>(body));
         }
 

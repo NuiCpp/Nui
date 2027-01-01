@@ -5,6 +5,7 @@
 #include <nui/event_system/observed_value.hpp>
 #include <nui/event_system/event_context.hpp>
 #include <nui/event_system/observed_value_combinator.hpp>
+#include <nui/event_system/rendered_context.hpp>
 #include <nui/utility/fixed_string.hpp>
 
 #include <nui/frontend/val.hpp>
@@ -133,7 +134,7 @@ namespace Nui::Attributes
      * register an event to update the attribute/property when the observed value changes. The factory can also be
      * assigned a plain value, in which case it will create an attribute/property with that value. The factory can also
      * be assigned a function, in which case it will create an event handler that calls the function when the event is
-     * triggered.
+     * triggered and then updates the event context that the element was rendered in.
      *
      * @tparam Policy How to apply the attribute to the element (e.g. as an attribute, as a property, or as a text node
      * value).
@@ -295,9 +296,9 @@ namespace Nui::Attributes
         {
             return Attribute{
                 [name = name(), func = std::move(func)](Dom::ChildlessElement& element) {
-                    Policy::set(element, name, [func](Nui::val const&) mutable {
+                    Policy::set(element, name, [func, context = Nui::Detail::renderedContext](Nui::val const&) mutable {
                         func();
-                        globalEventContext.executeActiveEventsImmediately();
+                        context.executeActiveEventsImmediately();
                     });
                 },
             };
@@ -308,9 +309,9 @@ namespace Nui::Attributes
         {
             return Attribute{
                 [name = name(), func = std::move(func)](Dom::ChildlessElement& element) {
-                    Policy::set(element, name, [func](Nui::val val) mutable {
+                    Policy::set(element, name, [func, context = Nui::Detail::renderedContext](Nui::val val) mutable {
                         func(std::move(val));
-                        globalEventContext.executeActiveEventsImmediately();
+                        context.executeActiveEventsImmediately();
                     });
                 },
             };
@@ -323,11 +324,11 @@ namespace Nui::Attributes
         {
             return Attribute{
                 [name = name(), func = std::move(func)](Dom::ChildlessElement& element) {
-                    Policy::set(element, name, [func](Nui::val val) mutable {
+                    Policy::set(element, name, [func, context = Nui::Detail::renderedContext](Nui::val val) mutable {
                         func(
                             std::decay_t<typename Traits::FunctionTraits<FunctionT>::template Argument<0>>{
                                 std::move(val)});
-                        globalEventContext.executeActiveEventsImmediately();
+                        context.executeActiveEventsImmediately();
                     });
                 },
             };
@@ -367,10 +368,11 @@ namespace Nui::Attributes
         {
             return Attribute{
                 [name = name(), func = std::move(func)](Dom::ChildlessElement& element) {
-                    element.addEventListener(name, [func](Nui::val const&) mutable {
-                        func();
-                        globalEventContext.executeActiveEventsImmediately();
-                    });
+                    element.addEventListener(
+                        name, [func, context = Nui::Detail::renderedContext](Nui::val const&) mutable {
+                            func();
+                            context.executeActiveEventsImmediately();
+                        });
                 },
             };
         }
@@ -380,10 +382,11 @@ namespace Nui::Attributes
         {
             return Attribute{
                 [name = name(), func = std::move(func)](Dom::ChildlessElement& element) {
-                    element.addEventListener(name, [func](Nui::val val) mutable {
-                        func(std::move(val));
-                        globalEventContext.executeActiveEventsImmediately();
-                    });
+                    element.addEventListener(
+                        name, [func, context = Nui::Detail::renderedContext](Nui::val val) mutable {
+                            func(std::move(val));
+                            context.executeActiveEventsImmediately();
+                        });
                 },
             };
         }
@@ -395,12 +398,13 @@ namespace Nui::Attributes
         {
             return Attribute{
                 [name = name(), func = std::move(func)](Dom::ChildlessElement& element) {
-                    element.addEventListener(name, [func](Nui::val val) mutable {
-                        func(
-                            std::decay_t<typename Traits::FunctionTraits<FunctionT>::template Argument<0>>{
-                                std::move(val)});
-                        globalEventContext.executeActiveEventsImmediately();
-                    });
+                    element.addEventListener(
+                        name, [func, context = Nui::Detail::renderedContext](Nui::val val) mutable {
+                            func(
+                                std::decay_t<typename Traits::FunctionTraits<FunctionT>::template Argument<0>>{
+                                    std::move(val)});
+                            context.executeActiveEventsImmediately();
+                        });
                 },
             };
         }

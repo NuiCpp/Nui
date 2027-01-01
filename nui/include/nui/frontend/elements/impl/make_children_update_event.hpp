@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nui/event_system/event_context.hpp>
+#include <nui/event_system/rendered_context.hpp>
 #include <nui/frontend/dom/element_fwd.hpp>
 
 #include <functional>
@@ -8,14 +9,22 @@
 
 namespace Nui::Detail
 {
-    /// @param childrenRefabricator Renders the children and returns whether the event stays.
+    /// The event only holds a pointer to this. With more it would need another allocation.
+    struct ChildrenRefabricator
+    {
+        /// Renders the children and returns whether the event stays.
+        std::function<bool()> render{};
+        RenderedContext context{renderedContext};
+    };
+
     inline Event makeChildrenEvent(
-        std::shared_ptr<std::function<bool()>> const& childrenRefabricator,
+        std::shared_ptr<ChildrenRefabricator> const& childrenRefabricator,
         std::weak_ptr<Dom::Element> const& element)
     {
         return Event{
             [childrenRefabricator](int) -> bool {
-                return (*childrenRefabricator)();
+                const RenderedContextScope scope{childrenRefabricator->context};
+                return childrenRefabricator->render();
             },
             [element]() {
                 return !element.expired();

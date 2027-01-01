@@ -146,6 +146,7 @@ namespace Nui::Detail
       protected:
         GeneratorT elementRenderer_;
         std::weak_ptr<Nui::Dom::Element> weakMaterialized_;
+        RenderedContext renderedContext_{};
         RendererVector before_;
         RendererVector after_;
         std::size_t renderedBeforeCount_{0};
@@ -329,6 +330,7 @@ namespace Nui::Detail
         {
             assertNotShownTwice(weakMaterialized_, materialized);
             weakMaterialized_ = materialized;
+            this->renderedContext_ = renderedContext;
 
             auto valueRangeHolder = CommonHoldToken<RangeT>{};
             auto* valueRange = getValueRange(valueRangeHolder);
@@ -339,6 +341,7 @@ namespace Nui::Detail
                 const auto eventId = context.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {
+                            const RenderedContextScope scope{self->renderedContext_};
                             return self->updateChildren(false);
                         },
                         [this /* fine because other function holds this */]() {
@@ -385,6 +388,7 @@ namespace Nui::Detail
         {
             assertNotShownTwice(weakMaterialized_, materialized);
             weakMaterialized_ = materialized;
+            this->renderedContext_ = renderedContext;
             auto valueRangeHolder = CommonHoldToken<RangeT>{};
             auto* valueRange = getValueRange(valueRangeHolder);
             if (valueRange)
@@ -394,6 +398,7 @@ namespace Nui::Detail
                 const auto eventId = context.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {
+                            const RenderedContextScope scope{self->renderedContext_};
                             return self->updateChildren(true);
                         },
                         [this /* fine because other function holds this */]() {
@@ -450,10 +455,12 @@ namespace Nui::Detail
         {
             assertNotShownTwice(weakMaterialized_, materialized);
             weakMaterialized_ = materialized;
+            this->renderedContext_ = renderedContext;
             const auto registerIn = [&](EventContext& context) {
                 const auto eventId = context.registerEvent(
                     Event{
                         [self = this->shared_from_this()](int) -> bool {
+                            const RenderedContextScope scope{self->renderedContext_};
                             return self->updateChildren(true);
                         },
                         [this]() {
@@ -475,5 +482,6 @@ namespace Nui::Detail
         UnoptimizedRange<RangeLike, ObservedT...> unoptimizedRange_;
         GeneratorT elementRenderer_;
         std::weak_ptr<Nui::Dom::Element> weakMaterialized_;
+        RenderedContext renderedContext_{};
     };
 }

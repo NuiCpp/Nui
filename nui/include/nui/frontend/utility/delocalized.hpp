@@ -3,6 +3,7 @@
 #include <nui/frontend/element_renderer.hpp>
 #include <nui/frontend/dom/element.hpp>
 #include <nui/event_system/observed_value.hpp>
+#include <nui/event_system/rendered_context.hpp>
 #include <nui/frontend/elements/div.hpp>
 #include <nui/frontend/elements/nil.hpp>
 #include <nui/frontend/attributes/class.hpp>
@@ -25,6 +26,7 @@ namespace Nui
             : delocalizedElement_{[&renderer]() -> decltype(delocalizedElement_) {
                 if (renderer)
                 {
+                    const Detail::RenderedContextScope scope{globalEventContext};
                     auto element = Dom::Element::makeElement(HtmlElement{"div", &RegularHtmlElementBridge});
                     element->replaceElement(renderer);
                     return element;
@@ -47,6 +49,7 @@ namespace Nui
         }
         void element(Nui::ElementRenderer renderer)
         {
+            const Detail::RenderedContextScope scope{globalEventContext};
             delocalizedElement_ = Dom::Element::makeElement(HtmlElement{"div", &RegularHtmlElementBridge});
             delocalizedElement_->replaceElement(renderer);
         }

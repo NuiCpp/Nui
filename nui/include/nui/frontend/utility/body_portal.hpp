@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nui/event_system/rendered_context.hpp>
 #include <nui/frontend/element_renderer.hpp>
 #include <nui/frontend/dom/element.hpp>
 
@@ -23,6 +24,7 @@ namespace Nui
         explicit BodyPortal(Nui::ElementRenderer renderer)
             : element_{Dom::Element::makeElement(HtmlElement{"div", &RegularHtmlElementBridge})}
         {
+            const Detail::RenderedContextScope scope{globalEventContext};
             element_->replaceElement(std::move(renderer));
             Nui::val::global("document")["body"].call<void>("appendChild", element_->val());
         }

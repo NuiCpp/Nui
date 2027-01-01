@@ -117,7 +117,7 @@ namespace Nui
 
                 // function is called when observed values change to refabricate the children. It holds itself only
                 // weakly: the event that calls it owns it, so it is released even when that event is removed uncalled.
-                auto childrenRefabricator = std::make_shared<std::function<bool()>>();
+                auto childrenRefabricator = std::make_shared<Detail::ChildrenRefabricator>();
 
                 auto&& createdSelf = renderElement(gen, parentElement, self);
 
@@ -162,13 +162,13 @@ namespace Nui
                     }
                 };
 
-                *childrenRefabricator = [observedValues,
-                                         elementRenderer,
-                                         render,
-                                         replacesEvent,
-                                         createdSelfWeak = std::weak_ptr<ElementType>(createdSelf),
-                                         childrenRefabricatorWeak =
-                                             std::weak_ptr{childrenRefabricator}]() mutable -> bool {
+                childrenRefabricator->render = [observedValues,
+                                                elementRenderer,
+                                                render,
+                                                replacesEvent,
+                                                createdSelfWeak = std::weak_ptr<ElementType>(createdSelf),
+                                                childrenRefabricatorWeak =
+                                                    std::weak_ptr{childrenRefabricator}]() mutable -> bool {
                     auto childrenRefabricator = childrenRefabricatorWeak.lock();
                     auto parent = createdSelfWeak.lock();
                     if (!childrenRefabricator || !parent || observedValues.isAnyExpired())
@@ -200,7 +200,7 @@ namespace Nui
                 if (!replacesEvent)
                     Detail::attachLastingChildrenEvents(observedValues, childrenRefabricator, createdSelf);
 
-                (*childrenRefabricator)();
+                childrenRefabricator->render();
                 return createdSelf;
             };
         }
