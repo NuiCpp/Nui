@@ -1018,6 +1018,104 @@ namespace Nui::Tests
         }
     }
 
+    TEST_F(TestRangeOwnedRows, EveryWayToReplaceTheListShowsTheNewRows)
+    {
+        using List = std::vector<std::unique_ptr<Row>>;
+        using Base = ModifiableObserved<List>;
+        const auto newRows = [this]() {
+            List list;
+            list.push_back(makeRow());
+            list.push_back(makeRow());
+            return list;
+        };
+        const std::vector<std::pair<std::string, std::function<void(Rows&)>>> ways{
+            {"assignment",
+             [&](Rows& rows) {
+                 rows = newRows();
+             }},
+            {"assignChecked",
+             [&](Rows& rows) {
+                 rows.assignChecked(newRows());
+             }},
+            {"assignWithoutUpdate, then an update",
+             [&](Rows& rows) {
+                 rows.assignWithoutUpdate(newRows());
+                 rows.updateNow();
+             }},
+            {"assignWithoutUpdate, then an insert",
+             [&](Rows& rows) {
+                 auto list = newRows();
+                 auto last = std::move(list.back());
+                 list.pop_back();
+                 rows.assignWithoutUpdate(std::move(list));
+                 rows.push_back(std::move(last));
+             }},
+            {"assignment of another observed list",
+             [&](Rows& rows) {
+                 Rows other;
+                 other.value() = newRows();
+                 rows = std::move(other);
+             }},
+            {"assignment to the base class",
+             [&](Rows& rows) {
+                 static_cast<Base&>(rows) = newRows();
+             }},
+            {"assignChecked of the base class",
+             [&](Rows& rows) {
+                 static_cast<Base&>(rows).assignChecked(newRows());
+             }},
+            {"assignment of another observed list to the base class",
+             [&](Rows& rows) {
+                 Rows other;
+                 other.value() = newRows();
+                 static_cast<Base&>(rows) = static_cast<Base&&>(other);
+             }},
+        };
+        for (auto const& [name, replace] : ways)
+        {
+            Rows rows;
+            fillAndRender(rows, 4);
+            changeEveryLabel(rows);
+            replace(rows);
+            globalEventContext.executeActiveEventsImmediately();
+
+            EXPECT_EQ(rendered_, 2) << name;
+            expectShown(rows);
+            ASSERT_FALSE(HasFailure()) << name;
+        }
+    }
+
+    TEST_F(TestRangeOwnedRows, ListThatIsMovedAwayThroughTheBaseClassIsShownEmpty)
+    {
+        Rows rows;
+        fillAndRender(rows, 3);
+        ModifiableObserved<std::vector<std::unique_ptr<Row>>> taken{
+            static_cast<ModifiableObserved<std::vector<std::unique_ptr<Row>>>&&>(rows)};
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(taken.value().size(), 3u);
+        EXPECT_TRUE(rows.empty());
+        expectShown(rows);
+    }
+
+    TEST_F(TestRangeTracking, CompoundAssignmentThroughTheBaseClassIsShown)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::span;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        Observed<std::string> text{"ab"};
+        render(body{reference = parent}(range(text), [](long long, char character) {
+            return span{}(std::string{character});
+        }));
+
+        static_cast<ModifiableObserved<std::string>&>(text) += "cd";
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(getChildrenBodyTextConcat(parent), "abcd");
+    }
+
     // Not guaranteed: mixed changes can be applied right away, which destroys the component. Can be removed when it
     // gets in the way.
     TEST_F(TestRangeTracking, ComponentCanChangeAnotherRowAndEraseItsOwn)
