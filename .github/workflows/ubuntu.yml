@@ -76,3 +76,9 @@ jobs:
       - name: Test
         working-directory: ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}}
         run: ./tests/nui-tests
+
+      - name: Render the basic example in Chrome
+        working-directory: ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}}
+        run: |
+          google-chrome --headless --virtual-time-budget=10000 --dump-dom "file://$PWD/module_basic-example/bin/index.html" > page.html
+          grep -F '<li data-index="1">Item 2</li>' page.html
