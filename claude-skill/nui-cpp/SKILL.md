@@ -439,6 +439,30 @@ The renderer is not called for moved rows. An index it got as an argument keeps 
 and `erase`, so use an id of the row in event handlers. `std::sort` and `std::swap` do not work on the rows of an
 observed container. Sort with `move`, or sort in `.modify()`, which renders all rows again.
 
+### Showing a whole new list
+
+A list that is loaded again is a new container, and assigning it renders every row again. `Nui::updateByKey` compares
+the keys of both lists and only erases, moves, inserts and changes what differs. All other rows keep their element.
+```cpp
+#include <nui/event_system/update_by_key.hpp>
+
+// Rows that are plain values are compared with ==. Different ones are rendered again.
+Nui::Observed<std::vector<Item>> items;
+Nui::updateByKey(items, std::move(loaded), &Item::id);
+
+// Rows with Observed members are never rendered again, they show the new values by themselves.
+Nui::Observed<std::vector<std::unique_ptr<Row>>> rows;
+Nui::updateByKey(
+    rows,
+    loaded,
+    [](auto const& row) { return row->id; },     // key of a row
+    &Item::id,                                   // key of a loaded item
+    [](Item const& item) { return std::make_unique<Row>(item); },
+    [](auto& row, Item const& item) { row->name.assignChecked(item.name); });
+```
+Each key should be there once. Use it only when nothing but the new list is known. For single changes use
+`push_back`, `erase`, `move` and so on, they need no comparison.
+
 ### Rows that contain `Observed` members
 
 Elements refer to the `Observed` members of a row by address. If the rows are stored by value, that address
