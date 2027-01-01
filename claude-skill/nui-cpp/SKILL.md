@@ -182,7 +182,9 @@ Nui::listen(sharedObs, [](int val) { /* ... */ });
 ```
 
 **Warning:** Do **not** mutate any `Observed` from inside a `listen` callback. It can recurse endlessly,
-stop other updates for good, or use freed memory. Use `smartListen` instead.
+stop other updates for good, or use freed memory. Do not destroy an `Observed` there either while an element or
+a listener still uses it, for example by erasing the row that owns it. Debug builds report that with an assert
+when the destroyed value is read. Use `smartListen` instead.
 
 ---
 

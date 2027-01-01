@@ -13,6 +13,14 @@
 #include <nui/frontend/attributes.hpp>
 #include <nui/frontend/elements.hpp>
 
+#include <functional>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace Nui::Tests
 {
     using namespace Engine;
@@ -1084,5 +1092,215 @@ namespace Nui::Tests
         second = 3;
         globalEventContext.executeActiveEventsImmediately();
         EXPECT_EQ(first.value(), 3);
+    }
+
+    class TestValuesDestroyedInListen : public TestEvents
+    {
+      protected:
+        struct Component
+        {
+            Observed<std::string> text{"text"};
+            Observed<int> count{0};
+        };
+        using Components = Observed<std::vector<std::unique_ptr<Component>>>;
+        using Show = std::function<Nui::ElementRenderer(Component&)>;
+
+        static Nui::ElementRenderer number(long long, int value)
+        {
+            return Nui::Elements::span{}(std::to_string(value));
+        }
+
+        /// Everything that reads a value of the component when it changes.
+        std::vector<std::pair<std::string, Show>> waysToUseAComponent()
+        {
+            using Nui::Elements::div;
+            using namespace Nui::Attributes;
+
+            return {
+                {"text",
+                 [](Component& component) -> Nui::ElementRenderer {
+                     return div{}(component.text);
+                 }},
+                {"attribute",
+                 [](Component& component) -> Nui::ElementRenderer {
+                     return div{class_ = component.text}();
+                 }},
+                {"generated attribute",
+                 [](Component& component) -> Nui::ElementRenderer {
+                     return div{class_ = observe(component.count).generate([](int count) {
+                         return std::to_string(count);
+                     })}();
+                 }},
+                {"text of a captured component",
+                 [this](Component& component) -> Nui::ElementRenderer {
+                     return div{}(observe(other_), [&component]() {
+                         return component.text.value();
+                     });
+                 }},
+                {"count of a captured component",
+                 [this](Component& component) -> Nui::ElementRenderer {
+                     return div{}(observe(other_), [&component]() {
+                         return std::to_string(component.count.value());
+                     });
+                 }},
+                {"listener",
+                 [](Component& component) -> Nui::ElementRenderer {
+                     listen(component.text, [](std::string const&) {});
+                     return div{}();
+                 }},
+            };
+        }
+
+        static std::vector<std::pair<std::string, std::function<void(Components&)>>> waysToDestroyTheLastRow()
+        {
+            return {
+                {"erase",
+                 [](Components& rows) {
+                     rows.erase(rows.cend() - 1);
+                 }},
+                {"replace",
+                 [](Components& rows) {
+                     rows[rows.size() - 1] = std::make_unique<Component>();
+                 }},
+                {"clear",
+                 [](Components& rows) {
+                     rows.clear();
+                 }},
+                {"modify",
+                 [](Components& rows) {
+                     rows.modify()->clear();
+                 }},
+            };
+        }
+
+        /// A listener added with listenTo destroys a row in an update, in which values of the row have changed.
+        void destroyARowThatIsUsed(auto const& listenTo, auto const& update)
+        {
+            for (auto const& [use, show] : waysToUseAComponent())
+            {
+                for (auto const& [way, destroy] : waysToDestroyTheLastRow())
+                {
+                    SCOPED_TRACE(use + ", " + way);
+                    Components rows;
+                    const auto trigger = std::make_shared<Observed<int>>(0);
+                    Nui::val parent;
+                    rows.push_back(std::make_unique<Component>());
+                    render(
+                        Nui::Elements::body{Nui::Attributes::reference = parent}(
+                            range(rows), [&show](long long, auto const& row) -> Nui::ElementRenderer {
+                                return show(*row);
+                            }));
+                    [[maybe_unused]] const auto listener = listenTo(trigger, [&rows, &destroy](int) {
+                        destroy(rows);
+                    });
+                    // Its events run after the listener, and the one of the list before it.
+                    rows.push_back(std::make_unique<Component>());
+                    globalEventContext.executeActiveEventsImmediately();
+
+                    for (int i = 0; i != 2; ++i)
+                    {
+                        rows.value()[1]->text = "changed " + std::to_string(i);
+                        rows.value()[1]->count = i + 1;
+                        other_ = other_.value() + 1;
+                    }
+                    *trigger = 1;
+                    update(parent, rows);
+                    globalEventContext.executeActiveEventsImmediately();
+                }
+            }
+        }
+
+      private:
+        Observed<int> other_{0};
+    };
+
+#ifndef NDEBUG
+    TEST_F(TestValuesDestroyedInListen, UseOfADestroyedValueIsReported)
+    {
+        const auto isReported = [](auto const&...) {
+            EXPECT_THROW(globalEventContext.executeActiveEventsImmediately(), std::runtime_error);
+            EXPECT_FALSE(Nui::Detail::isListenCallbackRunning);
+        };
+        destroyARowThatIsUsed(
+            [](auto const& observed, auto onEvent) {
+                return listen(*observed, std::move(onEvent));
+            },
+            isReported);
+        destroyARowThatIsUsed(
+            [](auto const& observed, auto onEvent) {
+                return listen(observed, std::move(onEvent));
+            },
+            isReported);
+    }
+#endif
+
+    TEST_F(TestValuesDestroyedInListen, SmartListenCanDestroyValuesThatAreUsed)
+    {
+        destroyARowThatIsUsed(
+            [](auto const& observed, auto onEvent) {
+                return smartListen(observed, std::move(onEvent));
+            },
+            [](Nui::val const& parent, Components const& rows) {
+                EXPECT_NO_THROW(globalEventContext.executeActiveEventsImmediately());
+                EXPECT_NO_THROW(globalEventContext.executeActiveEventsImmediately());
+                EXPECT_EQ(parent["children"]["length"].as<long long>(), static_cast<long long>(rows.size()));
+            });
+    }
+
+    TEST_F(TestValuesDestroyedInListen, DestroyedSharedValuesAreNotReported)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        auto text = std::make_shared<Observed<std::string>>("text");
+        auto numbers = std::make_shared<Observed<std::vector<int>>>(std::vector<int>{1, 2});
+        Observed<int> trigger{0};
+        listen(trigger, [&text, &numbers](int) {
+            text.reset();
+            numbers.reset();
+        });
+        listen(text, [](std::string const&) {});
+        const auto copy = [](std::string const& value) {
+            return value;
+        };
+        render(
+            body{}(
+                div{class_ = text}(observe(text), copy),
+                div{class_ = observe(text).generate(copy)}(
+                    observe(text),
+                    [](std::string const& value) -> Nui::ElementRenderer {
+                        return div{}(value);
+                    }),
+                div{}(range(numbers), number)));
+
+        *text = "changed";
+        numbers->push_back(3);
+        trigger = 1;
+        EXPECT_NO_THROW(globalEventContext.executeActiveEventsImmediately());
+        EXPECT_EQ(text, nullptr);
+    }
+
+    TEST_F(TestValuesDestroyedInListen, NewValueInThePlaceOfADestroyedOneCanBeUsed)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Nui::val parent;
+        std::optional<Observed<int>> value{std::in_place, 1};
+        Observed<int> trigger{0};
+        listen(trigger, [&value](int) {
+            value.reset();
+        });
+        trigger = 1;
+        globalEventContext.executeActiveEventsImmediately();
+        ASSERT_FALSE(value.has_value());
+
+        value.emplace(2);
+        EXPECT_NO_THROW(render(body{reference = parent}(div{}(*value))));
+        *value = 3;
+        EXPECT_NO_THROW(globalEventContext.executeActiveEventsImmediately());
+        EXPECT_EQ(parent["children"][0]["textContent"].as<std::string>(), "3");
     }
 }

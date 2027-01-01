@@ -97,6 +97,10 @@ namespace Nui
      * changes to observed values within onEvent. Alternatively use the delayToAfterProcessing function of the event
      * context to delay specific changes until after processing manually.
      *
+     * Also do not destroy an observed value there that an element or a listener still uses, for example by erasing the
+     * row of a list that owns it. That uses freed memory. Debug builds report it with an assert when the destroyed
+     * value is read.
+     *
      * @tparam ValueT The type of the contained observed value.
      * @tparam Tags The tags associated with the observed value.
      * @tparam FunctionT The type of the onEvent function. Needs to be of signature that accepts the observed value
@@ -112,6 +116,7 @@ namespace Nui
             Event{
                 [obs = Detail::CopyableObservedWrap{obs},
                  onEvent = std::forward<FunctionT>(onEvent)](std::size_t) mutable {
+                    [[maybe_unused]] const Detail::ListenCallbackScope scope{};
                     if constexpr (std::is_same_v<decltype(onEvent(obs.value())), bool>)
                         return onEvent(obs.value());
                     else
@@ -140,6 +145,10 @@ namespace Nui
      * changes to observed values within onEvent. Alternatively use the delayToAfterProcessing function of the event
      * context to delay specific changes until after processing manually.
      *
+     * Also do not destroy an observed value there that an element or a listener still uses, for example by erasing the
+     * row of a list that owns it. That uses freed memory. Debug builds report it with an assert when the destroyed
+     * value is read.
+     *
      * The overload accepting a shared_ptr to an observed value is useful when the observed value can go out of scope
      * while the event is still registered, as it allows the event to be automatically removed when the observed value
      * is destroyed.
@@ -161,6 +170,7 @@ namespace Nui
                  onEvent = std::forward<FunctionT>(onEvent)](std::size_t) mutable {
                     if (auto obs = weak.lock(); obs)
                     {
+                        [[maybe_unused]] const Detail::ListenCallbackScope scope{};
                         if constexpr (std::is_same_v<decltype(onEvent(obs->value())), bool>)
                             return onEvent(obs->value());
                         else

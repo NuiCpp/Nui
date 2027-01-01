@@ -21,6 +21,7 @@
 #include <iterator>
 #include <exception>
 #include <unordered_map>
+#include <unordered_set>
 #include <map>
 
 namespace Nui
@@ -29,6 +30,68 @@ namespace Nui
     {};
     inline constexpr CustomEventContextFlag_t CustomEventContextFlag{};
 
+    class ObservedBase;
+
+    // Debug builds report when a value is used that was destroyed by a listen callback. Release builds do nothing here.
+    namespace Detail
+    {
+#ifndef NDEBUG
+        inline thread_local bool isListenCallbackRunning = false;
+
+        inline std::unordered_set<ObservedBase const*>& valuesDestroyedInListen()
+        {
+            static thread_local std::unordered_set<ObservedBase const*> values;
+            return values;
+        }
+#endif
+
+        class ListenCallbackScope
+        {
+#ifndef NDEBUG
+
+          public:
+            ListenCallbackScope()
+                : wasRunning_{std::exchange(isListenCallbackRunning, true)}
+            {}
+            ~ListenCallbackScope()
+            {
+                isListenCallbackRunning = wasRunning_;
+            }
+            ListenCallbackScope(ListenCallbackScope const&) = delete;
+            ListenCallbackScope(ListenCallbackScope&&) = delete;
+            ListenCallbackScope& operator=(ListenCallbackScope const&) = delete;
+            ListenCallbackScope& operator=(ListenCallbackScope&&) = delete;
+
+          private:
+            bool wasRunning_;
+#endif
+        };
+
+        inline void onObservedCreated([[maybe_unused]] ObservedBase const* observed)
+        {
+#ifndef NDEBUG
+            // Can have the address of a destroyed one.
+            valuesDestroyedInListen().erase(observed);
+#endif
+        }
+
+        inline void onObservedDestroyed([[maybe_unused]] ObservedBase const* observed)
+        {
+#ifndef NDEBUG
+            if (isListenCallbackRunning)
+                valuesDestroyedInListen().insert(observed);
+#endif
+        }
+
+        /// Only uses the address, because the value may not exist anymore.
+        inline void assertNotDestroyedInListen([[maybe_unused]] ObservedBase const* observed)
+        {
+            NUI_ASSERT(
+                !valuesDestroyedInListen().contains(observed),
+                "A listen callback destroyed an observed value that is still used. Use smartListen instead.");
+        }
+    }
+
     class ObservedBase
     {
       public:
@@ -36,15 +99,22 @@ namespace Nui
             : eventContext_{&ctx}
             , attachedEvents_{}
             , attachedOneshotEvents_{}
-        {}
-        virtual ~ObservedBase() = default;
+        {
+            Detail::onObservedCreated(this);
+        }
+        virtual ~ObservedBase()
+        {
+            Detail::onObservedDestroyed(this);
+        }
         ObservedBase(ObservedBase const&) = delete;
         /// Events are made for a specific observed value, only the contained value is moved.
         ObservedBase(ObservedBase&& other) noexcept
             : eventContext_{other.eventContext_}
             , attachedEvents_{}
             , attachedOneshotEvents_{}
-        {}
+        {
+            Detail::onObservedCreated(this);
+        }
         ObservedBase& operator=(ObservedBase const&) = delete;
         ObservedBase& operator=(ObservedBase&&) noexcept
         {
@@ -58,6 +128,7 @@ namespace Nui
         }
         void attachOneshotEvent(EventContext::EventIdType eventId) const
         {
+            Detail::assertNotDestroyedInListen(this);
             dropRemovedEventsWhenFull(attachedOneshotEvents_);
             attachedOneshotEvents_.emplace_back(eventId);
         }
@@ -354,10 +425,12 @@ namespace Nui
 
         ContainedT& value()
         {
+            Detail::assertNotDestroyedInListen(this);
             return contained_;
         }
         ContainedT const& value() const
         {
+            Detail::assertNotDestroyedInListen(this);
             return contained_;
         }
         ContainedT& operator*()
@@ -1212,10 +1285,12 @@ namespace Nui
         // Other
         ContainerT& value()
         {
+            Detail::assertNotDestroyedInListen(this);
             return contained_;
         }
         ContainerT const& value() const
         {
+            Detail::assertNotDestroyedInListen(this);
             return contained_;
         }
         /// @return Expires when this container is destroyed.
