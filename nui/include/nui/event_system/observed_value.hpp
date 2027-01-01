@@ -1159,6 +1159,51 @@ namespace Nui
                 insertRangeChecked(count, sizeBefore - 1, RangeOperationType::Erase);
             }
         }
+        /**
+         * @brief Moves a row. Its element on the page moves along and is not rendered again.
+         *
+         * The row renderer is not called, so an index it got as an argument keeps its old value. Elements that refer to
+         * something in the row, for example an Observed, need the row to keep its address. Store such rows behind a
+         * pointer.
+         *
+         * @param from The index of the row.
+         * @param to The index of the row after the move, the rows in between shift by one.
+         */
+        void move(size_type from, size_type to)
+        requires requires(ContainerT& container) { container[0]; }
+        {
+            if (from == to)
+                return;
+            moveNotify();
+            const auto at = [this](size_type index) {
+                return contained_.begin() + static_cast<difference_type>(index);
+            };
+            if (from < to)
+                std::rotate(at(from), at(from + 1), at(to + 1));
+            else
+                std::rotate(at(to), at(from), at(from + 1));
+            insertRangeChecked(from, to, RangeOperationType::Move);
+        }
+        /**
+         * @brief Swaps two rows. Their elements on the page move along and are not rendered again.
+         *
+         * The same applies to the row index and to references as for move.
+         */
+        void swap(size_type lhs, size_type rhs)
+        requires requires(ContainerT& container) { container[0]; }
+        {
+            if (lhs == rhs)
+                return;
+            if (rhs < lhs)
+                std::swap(lhs, rhs);
+            moveNotify();
+            std::iter_swap(
+                contained_.begin() + static_cast<difference_type>(lhs),
+                contained_.begin() + static_cast<difference_type>(rhs));
+            insertRangeChecked(lhs, rhs, RangeOperationType::Move);
+            if (rhs - lhs > 1)
+                insertRangeChecked(rhs - 1, lhs, RangeOperationType::Move);
+        }
         void swap(ContainerT& other)
         {
             contained_.swap(other);
@@ -1329,6 +1374,20 @@ namespace Nui
             bool anyPendingChange = false;
             forEachReaderContext([&](RangeEventContext& c) {
                 if (c.insertNotify())
+                    anyPendingChange = true;
+            });
+            if (anyPendingChange) // FORCE update:
+            {
+                update();
+                ObservedBase::eventContext_->executeActiveEventsImmediately();
+            }
+        }
+
+        void moveNotify()
+        {
+            bool anyPendingChange = false;
+            forEachReaderContext([&](RangeEventContext& c) {
+                if (c.moveNotify())
                     anyPendingChange = true;
             });
             if (anyPendingChange) // FORCE update:

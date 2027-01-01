@@ -229,6 +229,21 @@ namespace Nui::Detail
             return true;
         }
 
+        /// @return false if a row is out of bounds, nothing is moved from there on.
+        bool moves(auto& parent, auto const& trackedMoves)
+        {
+            for (auto const& [from, to] : trackedMoves)
+            {
+                const auto rowCount = renderedRowCount(parent);
+                if (from < 0 || to < 0 || from >= rowCount || to >= rowCount)
+                    return false;
+                parent->moveChild(
+                    static_cast<std::size_t>(from) + renderedBeforeCount_,
+                    static_cast<std::size_t>(to) + renderedBeforeCount_);
+            }
+            return true;
+        }
+
         bool updateChildren(bool initial) override
         {
             // The events of a moved container also belong to the one it was moved to, which can live longer.
@@ -246,6 +261,8 @@ namespace Nui::Detail
                 return KeepRange;
 
             bool inBounds = true;
+            // Before the ranges, because taking those resets the context.
+            const auto trackedMoves = ownContext().takeMoves();
             const auto operationType = ownContext().operationType();
             const auto ranges = ownContext().takeTrackedRanges();
             switch (operationType)
@@ -258,6 +275,9 @@ namespace Nui::Detail
                     break;
                 case RangeOperationType::Erase:
                     inBounds = erasures(parent, ranges);
+                    break;
+                case RangeOperationType::Move:
+                    inBounds = moves(parent, trackedMoves);
                     break;
                 default:
                     break;

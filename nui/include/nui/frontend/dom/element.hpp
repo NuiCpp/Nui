@@ -289,6 +289,23 @@ namespace Nui::Dom
             return children_.erase(first, last);
         }
 
+        /// Moves a child and its node, nothing is rendered.
+        /// @param to The index of the child after the move.
+        void moveChild(std::size_t from, std::size_t to)
+        {
+            const auto at = [this](std::size_t index) {
+                return children_.begin() + static_cast<collection_type::difference_type>(index);
+            };
+            if (from < to)
+                std::rotate(at(from), at(from + 1), at(to + 1));
+            else
+                std::rotate(at(to), at(from), at(from + 1));
+            Browser::moveBefore(
+                element_,
+                children_[to]->element_,
+                to + 1 < children_.size() ? children_[to + 1]->element_ : Nui::val::null());
+        }
+
         void clearChildren()
         {
             if (hasOnlyNodesOfChildren())

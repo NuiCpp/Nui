@@ -18,7 +18,8 @@ namespace Nui
         Keep = 0b0001,
         Modify = 0b0010,
         Insert = 0b0100,
-        Erase = 0b1000
+        Erase = 0b1000,
+        Move = 0b10000
     };
 
     namespace Detail
@@ -227,6 +228,9 @@ namespace Nui
         /// @return true if a fixup was performed
         bool eraseNotify(long low, long high)
         {
+            // Applied while the erased rows still exist, because their elements can have pending changes of their own.
+            if (operationType_ == RangeOperationType::Move)
+                return true;
             if (operationType_ == RangeOperationType::Keep || operationType_ == RangeOperationType::Erase ||
                 fullRangeUpdate_ || disableOptimizations_ || trackedRanges_.empty())
                 return false;
@@ -246,6 +250,16 @@ namespace Nui
             return operationType_ == RangeOperationType::Modify && !fullRangeUpdate_ && !disableOptimizations_ &&
                 !trackedRanges_.empty();
         }
+        /// @brief Done before rows are moved:
+        /// @return true if the pending changes have to be applied first
+        bool moveNotify() const
+        {
+            // Inserts and modifications are rendered from the container, where the rows are about to change places.
+            // Erasures could wait, they are applied too to have one rule.
+            return operationType_ != RangeOperationType::Keep && operationType_ != RangeOperationType::Move;
+        }
+        /// @param low The row that is moved, for RangeOperationType::Move.
+        /// @param high Its index after the move, for RangeOperationType::Move.
         InsertResult insertModificationRange(long low, long high, RangeOperationType type)
         {
             if (disableOptimizations_)
@@ -280,6 +294,11 @@ namespace Nui
                     insertInsertRange(low, high);
                     break;
                 }
+                case RangeOperationType::Move:
+                {
+                    trackedMoves_.emplace_back(low, high);
+                    break;
+                }
                 case RangeOperationType::Erase:
                 {
                     if (nextEraseOverride_)
@@ -311,6 +330,7 @@ namespace Nui
         void reset(bool requireFullRangeUpdate = false)
         {
             trackedRanges_.clear();
+            trackedMoves_.clear();
             fullRangeUpdate_ = requireFullRangeUpdate;
             operationType_ = RangeOperationType::Keep;
         }
@@ -360,6 +380,11 @@ namespace Nui
         auto rend() const
         {
             return trackedRanges_.rend();
+        }
+        /// Pairs of the index before and after the move, in the order they were made.
+        std::vector<std::pair<long, long>> takeMoves() noexcept
+        {
+            return std::exchange(trackedMoves_, {});
         }
         RangeOperationType operationType() const noexcept
         {
@@ -563,6 +588,7 @@ namespace Nui
 
       private:
         lib_interval_tree::interval_tree<Detail::RangeStateInterval<long>, Detail::IntervalTreeHook> trackedRanges_;
+        std::vector<std::pair<long, long>> trackedMoves_{};
         RangeOperationType operationType_;
         std::optional<Detail::RangeStateInterval<long>> nextEraseOverride_;
         std::size_t fullRangeUpdateCount_{0};

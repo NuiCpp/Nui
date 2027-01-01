@@ -74,6 +74,11 @@ EM_JS(void, nuiAppendChild, (JsNumber parent, JsNumber child), {
     Emval.toValue(parent).appendChild(Emval.toValue(child));
 });
 
+EM_JS(void, nuiMoveBefore, (JsNumber parent, JsNumber child, JsNumber next), {
+    const node = Emval.toValue(parent);
+    node[node.moveBefore ? 'moveBefore' : 'insertBefore'](Emval.toValue(child), Emval.toValue(next));
+});
+
 EM_JS(void, nuiSetAttribute, (JsNumber element, JsNumber name, JsNumber nameSize, JsNumber value, JsNumber valueSize), {
     Emval.toValue(element).setAttribute(UTF8ToString(name, nameSize, true), UTF8ToString(value, valueSize, true));
 });
@@ -113,6 +118,11 @@ namespace Nui::Dom::Browser
     void appendChild(Nui::val const& parent, Nui::val const& child)
     {
         nuiAppendChild(toNumber(parent), toNumber(child));
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    void moveBefore(Nui::val const& parent, Nui::val const& child, Nui::val const& next)
+    {
+        nuiMoveBefore(toNumber(parent), toNumber(child), toNumber(next));
     }
     //---------------------------------------------------------------------------------------------------------------------
     void setAttribute(Nui::val const& element, std::string_view name, std::string_view value)
