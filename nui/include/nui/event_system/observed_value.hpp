@@ -1424,6 +1424,10 @@ namespace Nui
      * already in use: only the contained value is moved, and everything that uses the old object stays with it. If the
      * owner has to change, use a std::shared_ptr<Observed<T>> and pass that to elements and listeners instead.
      *
+     * Changes of a container are shown after the next update at the latest. When exactly is undefined if insertions,
+     * erasures, moves and other changes are mixed: earlier changes can be applied right away, which also calls
+     * listeners.
+     *
      * Functions that render, which are those given to elements together with range or observe and those given to
      * generate, must not change any observed value and must not execute events. They only read. Change values in event
      * handlers instead.
