@@ -29,6 +29,15 @@ namespace Nui
             },
     };
 
+    /// A comment marks the place. An empty text node could be removed by normalize() and would count as slot content.
+    constexpr auto FragmentElementBridge = HtmlElementBridge{
+        .createElement =
+            +[](HtmlElement const&) {
+                return Dom::Browser::document().call<Nui::val>("createComment", Nui::val{std::string{}});
+            },
+        .isFragment = true,
+    };
+
     constexpr auto CommentElementBridge = HtmlElementBridge{
         .createElement =
             +[](HtmlElement const& element) {

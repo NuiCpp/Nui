@@ -94,6 +94,11 @@ namespace Nui::Tests::Engine
                              cleanUndefinedDom(Nui::val::global("document")["body"]);
                          return Nui::val::undefined();
                      }});
+            elem.set("before", Function{[self = elem](Nui::val value) -> Nui::val {
+                         if (self.hasOwnProperty("parentNode") && !self["parentNode"].isNull())
+                             self["parentNode"].call<Nui::val>("insertBefore", value, self);
+                         return Nui::val::undefined();
+                     }});
             elem.set("nodeValue", Nui::val::null());
             elem.set("namespaceURI", Nui::val::null());
             elem.set("childNodes", Nui::val::array());
@@ -206,6 +211,14 @@ namespace Nui::Tests::Engine
                      }});
             return elem;
         }
+
+        Nui::val createComment(Nui::val text)
+        {
+            auto elem = createBasicElement(Nui::val{std::string{}});
+            elem.set("nodeType", int{8});
+            elem.set("nodeValue", text);
+            return elem;
+        }
     }
 
     Document::Document()
@@ -214,6 +227,7 @@ namespace Nui::Tests::Engine
         Nui::val::global("document").set("createElement", createElement);
         Nui::val::global("document").set("createElementNS", createElementNs);
         Nui::val::global("document").set("createTextNode", createTextNode);
+        Nui::val::global("document").set("createComment", createComment);
         Nui::val::global("document").set("body", createElement("body"));
     }
 
