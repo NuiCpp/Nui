@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nui/event_system/event_registry.hpp>
 #include <nui/utility/assert.hpp>
 
 #include <interval-tree/interval_tree.hpp>
@@ -265,6 +266,8 @@ namespace Nui
         /// @param high Its index after the move, for RangeOperationType::Move.
         InsertResult insertModificationRange(long low, long high, RangeOperationType type)
         {
+            const bool alreadyTracked = std::exchange(erasing_, false);
+
             if (disableOptimizations_)
             {
                 fullRangeUpdate_ = true;
@@ -272,7 +275,7 @@ namespace Nui
             }
 
             // The full update renders this change too.
-            if (fullRangeUpdate_)
+            if (fullRangeUpdate_ || alreadyTracked)
                 return InsertResult::Accepted;
 
             if (operationType_ == RangeOperationType::Keep)
@@ -339,6 +342,31 @@ namespace Nui
         InsertResult insertModificationRange(std::size_t low, std::size_t high, RangeOperationType type)
         {
             return insertModificationRange(static_cast<long>(low), static_cast<long>(high), type);
+        }
+        /// Tracks an erase before the container changes. The rows can not be read until insertModificationRange is
+        /// called for the same erase, but a destructor of one of them can update the page before that.
+        void beginErase(long low, long high)
+        {
+            if (insertModificationRange(low, high, RangeOperationType::Erase) != InsertResult::Accepted)
+                fullRangeUpdate_ = true;
+            erasing_ = true;
+        }
+        void endErase() noexcept
+        {
+            erasing_ = false;
+        }
+        bool isErasing() const noexcept
+        {
+            return erasing_;
+        }
+        /// The event that renders the range.
+        EventRegistry::EventIdType eventId() const noexcept
+        {
+            return eventId_;
+        }
+        void eventId(EventRegistry::EventIdType id) noexcept
+        {
+            eventId_ = id;
         }
         void reset(bool requireFullRangeUpdate = false)
         {
@@ -553,6 +581,8 @@ namespace Nui
         RangeOperationType operationType_;
         std::optional<Detail::RangeStateInterval<long>> nextEraseOverride_;
         std::size_t fullRangeUpdateCount_{0};
+        EventRegistry::EventIdType eventId_{EventRegistry::invalidEventId};
+        bool erasing_{false};
         bool fullRangeUpdate_;
         bool disableOptimizations_;
     };

@@ -1139,10 +1139,8 @@ namespace Nui
         resize(size_type count)
         {
             const auto sizeBefore = contained_.size();
-            std::vector<value_type> erased;
-            if (count < sizeBefore)
-                erased = eraseNotify(count, sizeBefore - 1);
-            else if (sizeBefore < count)
+            const auto erased = count < sizeBefore ? eraseNotify(count, sizeBefore - 1) : ErasedRows{};
+            if (sizeBefore < count)
                 insertNotify();
             contained_.resize(count);
             if (sizeBefore < count)
@@ -1161,10 +1159,8 @@ namespace Nui
         resize(size_type count, value_type const& fillValue)
         {
             const auto sizeBefore = contained_.size();
-            std::vector<value_type> erased;
-            if (count < sizeBefore)
-                erased = eraseNotify(count, sizeBefore - 1);
-            else if (sizeBefore < count)
+            const auto erased = count < sizeBefore ? eraseNotify(count, sizeBefore - 1) : ErasedRows{};
+            if (sizeBefore < count)
                 insertNotify();
             contained_.resize(count, fillValue);
             if (sizeBefore < count)
@@ -1245,6 +1241,9 @@ namespace Nui
                 readerContexts_ = std::make_shared<std::vector<std::weak_ptr<RangeEventContext>>>();
                 afterEffectId_ = registerAfterEffect();
             }
+            // Rendered by a destructor of a row that is erased right now, then it waits for the rows like the others.
+            if (isErasing())
+                ctx->beginErase(0, -1);
             readerContexts_->emplace_back(ctx);
             return readerContexts_;
         }
@@ -1448,16 +1447,76 @@ namespace Nui
             update(true);
         }
 
-        /// @return Rows that have to be kept until the erase is tracked.
-        [[nodiscard]] std::vector<value_type> eraseNotify(std::size_t index, std::size_t high)
+        bool isErasing() const
+        {
+            if (!readerContexts_)
+                return false;
+            // They are always marked together.
+            for (auto const& weak : *readerContexts_)
+            {
+                if (auto const context = weak.lock())
+                    return context->isErasing();
+            }
+            return false;
+        }
+
+        /// Has to live until the erase is tracked.
+        struct ErasedRows
+        {
+            ObservedContainer* erasing;
+            std::vector<value_type> rows;
+
+            explicit ErasedRows(ObservedContainer* erasing = nullptr, std::vector<value_type> rows = {})
+                : erasing{erasing}
+                , rows{std::move(rows)}
+            {}
+            ErasedRows(ErasedRows const&) = delete;
+            ErasedRows(ErasedRows&&) = delete;
+            ErasedRows& operator=(ErasedRows const&) = delete;
+            ErasedRows& operator=(ErasedRows&&) = delete;
+            ~ErasedRows()
+            {
+                // The container threw, what it holds now is not known.
+                if (erasing != nullptr && erasing->isErasing())
+                {
+                    erasing->forEachReaderContext([](RangeEventContext& c) {
+                        c.endErase();
+                    });
+                    erasing->update(true);
+                }
+            }
+        };
+
+        /// Moving a row that is held by value activates the events of an Observed inside of it, and breaks what refers
+        /// to the row. These rows are destroyed by the container, which can not be read meanwhile.
+        void beginErase(std::size_t index, std::size_t high)
+        {
+            const auto isRange = [this](EventContext::EventIdType id) {
+                bool result = false;
+                forEachReaderContext([&](RangeEventContext& c) {
+                    result = result || c.eventId() == id;
+                });
+                return result;
+            };
+            forEachReaderContext([&](RangeEventContext& c) {
+                c.beginErase(static_cast<long>(index), static_cast<long>(high));
+            });
+            // Listeners wait, tracking the erase activates them again.
+            for (auto const id : ObservedBase::attachedEvents_)
+            {
+                if (isRange(id))
+                    ObservedBase::eventContext_->activateEvent(id);
+                else
+                    ObservedBase::eventContext_->deactivateEvent(id);
+            }
+        }
+
+        [[nodiscard]] ErasedRows eraseNotify(std::size_t index, std::size_t high)
         {
             bool anyFixup = false;
-            bool anyModification = false;
             forEachReaderContext([&](RangeEventContext& c) {
                 if (c.eraseNotify(index, high))
                     anyFixup = true;
-                if (c.hasModifications())
-                    anyModification = true;
             });
             const auto sizeBefore = contained_.size();
             if (anyFixup) // FORCE update:
@@ -1465,24 +1524,27 @@ namespace Nui
                 update();
                 ObservedBase::eventContext_->executeActiveEventsImmediately();
             }
-            std::vector<value_type> erased;
-            if constexpr (!std::is_trivially_destructible_v<value_type> && std::is_move_constructible_v<value_type>)
+            ObservedContainer* erasing = nullptr;
+            std::vector<value_type> rows;
+            if constexpr (!std::is_trivially_destructible_v<value_type>)
             {
-                // Moving a pointer does nothing else, but an Observed inside of a row activates its events when it
-                // moves. Such rows are only moved when pending modifications could be rendered from a changing
-                // container.
-                bool keep = anyModification && !anyFixup;
-                // A listener can change the list during the update, then these are other rows.
                 if constexpr (requires { typename value_type::element_type; })
-                    keep = mayShowRows() && contained_.size() == sizeBefore;
-                if (keep)
                 {
-                    const auto first = std::next(contained_.begin(), static_cast<difference_type>(index));
-                    const auto last = std::next(first, static_cast<difference_type>(high + 1 - index));
-                    erased.assign(std::make_move_iterator(first), std::make_move_iterator(last));
+                    // A listener can change the list during the update, then these are other rows.
+                    if (mayShowRows() && contained_.size() == sizeBefore)
+                    {
+                        const auto first = std::next(contained_.begin(), static_cast<difference_type>(index));
+                        const auto last = std::next(first, static_cast<difference_type>(high + 1 - index));
+                        rows.assign(std::make_move_iterator(first), std::make_move_iterator(last));
+                    }
+                }
+                else if (readerContextCount() != 0)
+                {
+                    erasing = this;
+                    beginErase(index, high);
                 }
             }
-            return erased;
+            return ErasedRows{erasing, std::move(rows)};
         }
 
       protected:

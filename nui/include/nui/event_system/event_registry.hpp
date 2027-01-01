@@ -65,6 +65,18 @@ namespace Nui
         }
 
         /**
+         * @brief An active event does not run until it is activated again.
+         *
+         * @param id
+         */
+        void deactivateEvent(EventIdType id)
+        {
+            registry_.deselect(id, [](auto const&) {
+                return true;
+            });
+        }
+
+        /**
          * @brief Activate an after effect.
          *
          * @param id

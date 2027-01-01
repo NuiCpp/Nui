@@ -65,6 +65,10 @@ namespace Nui
         {
             return impl_->eventRegistry().activateEvent(id);
         }
+        void deactivateEvent(EventIdType id)
+        {
+            impl_->eventRegistry().deactivateEvent(id);
+        }
         auto activateAfterEffect(EventIdType id)
         {
             return impl_->eventRegistry().activateAfterEffect(id);
