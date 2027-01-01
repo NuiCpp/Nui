@@ -232,7 +232,7 @@ namespace Nui
             : ObservedBase{std::move(other)}
             , contained_{std::move(other.contained_)}
         {
-            other.update();
+            other.update(true);
         };
         ModifiableObserved& operator=(const ModifiableObserved&) = delete;
         ModifiableObserved& operator=(ModifiableObserved&& other) noexcept
@@ -241,21 +241,21 @@ namespace Nui
             {
                 ObservedBase::operator=(std::move(other));
                 contained_ = std::move(other.contained_);
-                update();
-                other.update();
+                update(true);
+                other.update(true);
             }
             return *this;
         };
         ModifiableObserved& operator=(ContainedT const& contained)
         {
             contained_ = contained;
-            update();
+            update(true);
             return *this;
         }
         ModifiableObserved& operator=(ContainedT&& contained)
         {
             contained_ = std::move(contained);
-            update();
+            update(true);
             return *this;
         }
         ~ModifiableObserved() override = default;
@@ -289,7 +289,7 @@ namespace Nui
         ModifiableObserved& operator=(T&& t)
         {
             contained_ = std::forward<T>(t);
-            update();
+            update(true);
             return *this;
         }
 
@@ -298,7 +298,7 @@ namespace Nui
         ModifiableObserved<T, Tags>& operator+=(U const& rhs)
         {
             this->contained_ += rhs;
-            update();
+            update(true);
             return *this;
         }
         template <typename T = ContainedT, typename U>
@@ -306,7 +306,7 @@ namespace Nui
         ModifiableObserved<T, Tags>& operator-=(U const& rhs)
         {
             this->contained_ -= rhs;
-            update();
+            update(true);
             return *this;
         }
 
@@ -325,7 +325,7 @@ namespace Nui
             if (contained_ != other)
             {
                 contained_ = std::forward<T>(other);
-                update();
+                update(true);
             }
             return *this;
         }
@@ -768,6 +768,15 @@ namespace Nui
             forEachReaderContext([](RangeEventContext& c) { c.reset(true); });
             update();
             return *this;
+        }
+        /// Ranges show the new rows after the next update of this container. Until then, nothing that the elements of
+        /// the old rows show may be updated, because those rows are gone already.
+        template <typename T>
+        requires std::constructible_from<ContainerT, T>
+        void assignWithoutUpdate(T&& t)
+        {
+            ModifiableObserved<ContainerT, Tags>::assignWithoutUpdate(std::forward<T>(t));
+            forEachReaderContext([](RangeEventContext& c) { c.reset(true); });
         }
         void assign(size_type count, const value_type& value)
         {
