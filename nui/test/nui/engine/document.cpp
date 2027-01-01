@@ -151,8 +151,8 @@ namespace Nui::Tests::Engine
                             if (it != container.end())
                                 container.erase(it);
                         };
-                        eraseIt(value["children"].template as<Array&>());
-                        eraseIt(value["childNodes"].template as<Array&>());
+                        eraseIt(self["children"].template as<Array&>());
+                        eraseIt(self["childNodes"].template as<Array&>());
                         return Nui::val::undefined();
                     },
                 });
