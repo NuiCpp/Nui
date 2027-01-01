@@ -110,11 +110,17 @@ namespace Nui
             const auto resetExecuting = ScopeExit{[this]() noexcept {
                 executingEvents_ = false;
             }};
-            registry_.deselectAll([](SelectablesRegistry<Event>::ItemWithId const& itemWithId) -> bool {
-                if (!itemWithId.item)
-                    return false;
-                return itemWithId.item.value()(itemWithId.id);
-            });
+            // Events can activate others that come before them or already ran. Listeners that never stop activating
+            // each other are skipped at some point.
+            for (int pass = 0; registry_.hasSelected(); ++pass)
+            {
+                registry_.deselectAll(
+                    [skip = pass >= maxPasses](SelectablesRegistry<Event>::ItemWithId const& itemWithId) -> bool {
+                        if (!itemWithId.item)
+                            return false;
+                        return skip || itemWithId.item.value()(itemWithId.id);
+                    });
+            }
             afterEffects_.deselectAll([](SelectablesRegistry<Event>::ItemWithId const& itemWithId) -> bool {
                 if (!itemWithId.item)
                     return false;
@@ -164,6 +170,8 @@ namespace Nui
         }
 
       private:
+        constexpr static int maxPasses = 100;
+
         RegistryType registry_;
         RegistryType afterEffects_;
         bool executingEvents_{false};

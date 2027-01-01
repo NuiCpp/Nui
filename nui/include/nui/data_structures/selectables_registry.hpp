@@ -561,6 +561,14 @@ namespace Nui
         }
 
         /**
+         * @brief Returns whether any item is selected. Items whose callback is running are not.
+         */
+        bool hasSelected() const
+        {
+            return !selected_.empty();
+        }
+
+        /**
          * @brief Returns the amount of items in the container.
          */
         std::size_t size() const
