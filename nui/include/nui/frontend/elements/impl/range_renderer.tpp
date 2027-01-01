@@ -160,7 +160,7 @@ namespace Nui::Detail
         using BasicObservedRenderer<RangeT, GeneratorT>::renderedRowCount;
 
         /// @return false if a range is out of bounds, nothing is rendered from there on.
-        bool insertions(auto& parent)
+        bool insertions(auto& parent, auto const& ranges)
         {
             auto valueRangeHolder = CommonHoldToken<RangeT>{};
             auto* valueRange = getValueRange(valueRangeHolder);
@@ -168,7 +168,7 @@ namespace Nui::Detail
                 return true;
 
             const auto rowCount = static_cast<long>(valueRange->value().size());
-            for (auto i = ownContext().begin(), end = ownContext().end(); i != end; ++i)
+            for (auto i = ranges.begin(), end = ranges.end(); i != end; ++i)
             {
                 // Inserts are replayed from the front, each one starts at most right after the rows rendered so far.
                 if (i->low() < 0 || i->high() >= rowCount || i->low() > renderedRowCount(parent))
@@ -186,7 +186,7 @@ namespace Nui::Detail
         }
 
         /// @return false if a range is out of bounds, nothing is rendered from there on.
-        bool modifications(auto& parent)
+        bool modifications(auto& parent, auto const& ranges)
         {
             auto valueRangeHolder = CommonHoldToken<RangeT>{};
             auto* valueRange = getValueRange(valueRangeHolder);
@@ -194,7 +194,7 @@ namespace Nui::Detail
                 return true;
 
             const auto rowCount = static_cast<long>(valueRange->value().size());
-            for (auto const& range : ownContext())
+            for (auto const& range : ranges)
             {
                 if (range.low() < 0 || range.high() >= rowCount || range.high() >= renderedRowCount(parent))
                     return false;
@@ -209,14 +209,14 @@ namespace Nui::Detail
         }
 
         /// @return false if a range is out of bounds, nothing is erased from there on.
-        bool erasures(auto& parent)
+        bool erasures(auto& parent, auto const& ranges)
         {
             auto valueRangeHolder = CommonHoldToken<RangeT>{};
             auto* valueRange = getValueRange(valueRangeHolder);
             if (valueRange == nullptr)
                 return true;
 
-            for (auto const& eraseRange : reverse_view{ownContext()})
+            for (auto const& eraseRange : reverse_view{ranges})
             {
                 // An empty range, [low, low - 1], erases nothing.
                 if (eraseRange.low() < 0 || eraseRange.high() < eraseRange.low() - 1 ||
@@ -246,16 +246,18 @@ namespace Nui::Detail
                 return KeepRange;
 
             bool inBounds = true;
-            switch (ownContext().operationType())
+            const auto operationType = ownContext().operationType();
+            const auto ranges = ownContext().takeTrackedRanges();
+            switch (operationType)
             {
                 case RangeOperationType::Insert:
-                    inBounds = insertions(parent);
+                    inBounds = insertions(parent, ranges);
                     break;
                 case RangeOperationType::Modify:
-                    inBounds = modifications(parent);
+                    inBounds = modifications(parent, ranges);
                     break;
                 case RangeOperationType::Erase:
-                    inBounds = erasures(parent);
+                    inBounds = erasures(parent, ranges);
                     break;
                 default:
                     break;

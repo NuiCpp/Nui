@@ -607,4 +607,21 @@ namespace Nui::Tests
             syncAndCompare(round, 40);
         }
     }
+
+    TEST_F(TestRangeTracking, TakenRangesRequireAFullUpdateUntilTheyAreRendered)
+    {
+        RangeEventContext context;
+        context.insertModificationRange(1l, 2l, RangeOperationType::Insert);
+
+        const auto ranges = context.takeTrackedRanges();
+
+        ASSERT_NE(ranges.begin(), ranges.end());
+        EXPECT_EQ(ranges.begin()->low(), 1);
+        EXPECT_EQ(ranges.begin()->high(), 2);
+        EXPECT_TRUE(context.isInDefaultState());
+        EXPECT_TRUE(context.isFullRangeUpdate());
+
+        context.reset();
+        EXPECT_FALSE(context.isFullRangeUpdate());
+    }
 }
