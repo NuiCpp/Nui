@@ -1,7 +1,6 @@
 #pragma once
 
 #include <nui/concepts.hpp>
-#include <nui/utility/scope_exit.hpp>
 
 #include <vector>
 #include <utility>
@@ -324,6 +323,7 @@ namespace Nui
             // Selected items are already taken out of the count.
             if (removed)
                 --itemCount_;
+            std::replace(running_.begin(), running_.end(), id, invalidId);
             keepWhileRunning(removed);
 
             auto result = condense();
@@ -391,6 +391,7 @@ namespace Nui
 
         /**
          * @brief Deselects all items. Will reinsert items when callback returns true.
+         * The callback may select more items. Those after the current one are included, the others stay selected.
          *
          * @param callback callback to execute on each item.
          * @return std::size_t Amount of reinserted elements.
@@ -398,35 +399,18 @@ namespace Nui
         std::size_t deselectAll(std::invocable<ItemWithId const&> auto const& callback)
         {
             std::size_t result = 0;
-            // Also when a callback throws.
-            const auto resetRunning = ScopeExit{[this]() noexcept {
-                running_ = nullptr;
-            }};
-            for (auto const& selected : selected_)
+            for (auto iter = selected_.begin(); iter != selected_.end();)
             {
-                auto const id = selected.id;
-                running_ = &selected;
-                runningErased_ = false;
-                const auto reinsert = callback(selected);
-                if (reinsert && !runningErased_)
-                {
-                    auto entry = findItem(id);
-                    if (entry != std::end(items_))
-                    {
-                        ++itemCount_;
-                        ++result;
-                        // selected is a set item, and therefore immutable, so we need to const_cast to move it.
-                        // this would break the set, but its cleared afterwards anyway.
-                        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-                        entry->item = std::move(const_cast<ItemWithId&>(selected).item);
-                    }
-                }
+                auto const id = iter->id;
+                if (run(iter, callback))
+                    ++result;
+                // Looked up again, because the callback may have selected, run or erased any other item. Almost always
+                // the next one is now the first.
+                iter = selected_.begin();
+                if (iter != selected_.end() && iter->id <= id)
+                    iter = selected_.upper_bound(ItemWithId{id, std::nullopt});
             }
-            // Destroyed last, because their destructors may erase other items.
-            const auto finished = std::exchange(selected_, {});
-            const auto erased = std::exchange(erasedWhileRunning_, {});
-            running_ = nullptr;
-            condense();
+            finishErased();
             return result;
         }
 
@@ -444,28 +428,10 @@ namespace Nui
             if (iter == std::end(selected_))
                 return false;
 
-            // Erased by its own callback, deselectAll drops it when the callback is done.
-            if (&*iter == running_)
-            {
-                runningErased_ = true;
-                return false;
-            }
-
-            if (callback(*iter))
-            {
-                auto entry = findItem(id);
-                if (entry != std::end(items_))
-                {
-                    ++itemCount_;
-                    entry->item = std::move(const_cast<ItemWithId&>(*iter).item);
-                }
-                return true;
-            }
-            auto removed = selected_.extract(iter);
-            keepWhileRunning(removed.value().item);
-            if (selected_.empty())
-                condense();
-            return false;
+            const auto reinserted = run(iter, callback);
+            if (running_.empty())
+                finishErased();
+            return reinserted;
         }
 
         void clear()
@@ -474,6 +440,7 @@ namespace Nui
             const auto items = std::exchange(items_, {});
             const auto selected = std::exchange(selected_, {});
             const auto erased = std::exchange(erasedWhileRunning_, {});
+            std::fill(running_.begin(), running_.end(), invalidId);
             itemCount_ = 0;
             id_ = 0;
         }
@@ -692,11 +659,51 @@ namespace Nui
         }
 
       private:
-        // The destructor of an erased item may run deselectAll, which cannot happen inside of another deselectAll.
+        /// Calls the callback with the selected item, which is not selected anymore from then on.
+        bool run(typename std::set<ItemWithId>::iterator selected, auto const& callback)
+        {
+            auto node = selected_.extract(selected);
+            auto& current = node.value();
+            bool reinsert = true;
+            {
+                // Also when the callback throws.
+                struct Finish
+                {
+                    SelectablesRegistry& registry;
+                    ItemWithId& current;
+                    bool& reinsert;
+                    std::size_t index;
+
+                    ~Finish()
+                    {
+                        reinsert = reinsert && registry.running_[index] != invalidId;
+                        if (reinsert)
+                        {
+                            ++registry.itemCount_;
+                            registry.findItem(current.id)->item = std::move(current.item);
+                        }
+                        else
+                            registry.keepWhileRunning(current.item);
+                        registry.running_.resize(index);
+                    }
+                } const finish{*this, current, reinsert, running_.size()};
+                running_.push_back(current.id);
+                reinsert = callback(std::as_const(current));
+            }
+            return reinsert;
+        }
+
+        // The destructor of an erased item can do anything, so it does not run in the middle of a callback that erases.
         void keepWhileRunning(std::optional<T>& item)
         {
-            if (running_ != nullptr && item)
+            if (!running_.empty() && item)
                 erasedWhileRunning_.push_back(std::move(*item));
+        }
+
+        void finishErased()
+        {
+            const auto erased = std::exchange(erasedWhileRunning_, {});
+            condense();
         }
 
         typename ItemContainerType::iterator findItem(IdType id)
@@ -730,8 +737,8 @@ namespace Nui
                     std::remove_if(
                         std::begin(items_),
                         std::end(items_),
-                        [](auto const& item) {
-                            return !item.item;
+                        [this](auto const& item) {
+                            return !item.item && std::find(running_.begin(), running_.end(), item.id) == running_.end();
                         }),
                     std::end(items_));
             }
@@ -744,10 +751,10 @@ namespace Nui
         std::set<ItemWithId> selected_{};
         IdType itemCount_{0};
         IdType id_{0};
-        // The item whose callback deselectAll is calling, and whether that callback erased it.
-        ItemWithId const* running_{nullptr};
-        bool runningErased_{false};
-        // Items that were erased by the callbacks of deselectAll, destroyed when it is done.
+        // The items whose callbacks are running, each one called by the one before. invalidId for the ones erased
+        // since.
+        std::vector<IdType> running_{};
+        // Items that were erased while callbacks ran.
         std::vector<T> erasedWhileRunning_{};
     };
 }

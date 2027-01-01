@@ -818,4 +818,88 @@ namespace Nui::Tests
         EXPECT_EQ(destroyed, 2);
         EXPECT_EQ(items.size(), 1);
     }
+
+    TEST_F(TestSelectablesRegistry, CallbackCanRunTheOtherSelectedItems)
+    {
+        SelectablesRegistry<std::string> items;
+        for (auto const* name : {"first", "second", "third"})
+            items.select(items.append(name));
+
+        std::vector<std::string> called;
+        const auto inner = [&called](auto const& itemWithId) {
+            called.push_back(*itemWithId.item);
+            return true;
+        };
+        items.deselectAll([&](auto const& itemWithId) {
+            called.push_back(*itemWithId.item);
+            items.deselectAll(inner);
+            return true;
+        });
+
+        EXPECT_EQ(called, (std::vector<std::string>{"first", "second", "third"}));
+        EXPECT_EQ(items.size(), 3);
+    }
+
+    TEST_F(TestSelectablesRegistry, ItemSelectedAfterItsCallbackStaysSelected)
+    {
+        SelectablesRegistry<std::string> items;
+        const auto first = items.append("first");
+        const auto second = items.append("second");
+        items.select(first);
+        items.select(second);
+
+        items.deselectAll([&](auto const& itemWithId) {
+            if (itemWithId.id == second)
+                items.select(first);
+            return true;
+        });
+
+        std::vector<std::string> called;
+        items.deselectAll([&called](auto const& itemWithId) {
+            called.push_back(*itemWithId.item);
+            return true;
+        });
+        EXPECT_EQ(called, std::vector<std::string>{"first"});
+        EXPECT_EQ(items.size(), 2);
+    }
+
+    TEST_F(TestSelectablesRegistry, DeselectedItemIsNotSelectedAnymore)
+    {
+        SelectablesRegistry<std::string> items;
+        const auto id = items.append("item");
+        items.select(id);
+        EXPECT_TRUE(items.deselect(id, [](auto const&) {
+            return true;
+        }));
+
+        int calls = 0;
+        items.deselectAll([&calls](auto const&) {
+            ++calls;
+            return true;
+        });
+        EXPECT_EQ(calls, 0);
+        EXPECT_EQ(items.size(), 1);
+    }
+
+    TEST_F(TestSelectablesRegistry, OtherItemsStaySelectedWhenACallbackThrows)
+    {
+        SelectablesRegistry<std::string> items;
+        for (auto const* name : {"first", "throws", "third"})
+            items.select(items.append(name));
+        EXPECT_THROW(
+            items.deselectAll([](auto const& itemWithId) -> bool {
+                if (*itemWithId.item == "throws")
+                    throw std::runtime_error{"callback failed"};
+                return true;
+            }),
+            std::runtime_error);
+
+        std::vector<std::string> called;
+        items.deselectAll([&called](auto const& itemWithId) {
+            called.push_back(*itemWithId.item);
+            return true;
+        });
+        EXPECT_EQ(called, std::vector<std::string>{"third"});
+        EXPECT_EQ(items.size(), 3);
+    }
 }

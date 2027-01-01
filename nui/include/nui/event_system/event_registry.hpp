@@ -2,6 +2,7 @@
 
 #include <nui/data_structures/selectables_registry.hpp>
 #include <nui/event_system/event.hpp>
+#include <nui/utility/scope_exit.hpp>
 #include <nui/utility/visit_overloaded.hpp>
 
 #include <limits>
@@ -89,17 +90,26 @@ namespace Nui
         void executeEvent(EventIdType id)
         {
             executingEvents_ = true;
+            const auto resetExecuting = ScopeExit{[this]() noexcept {
+                executingEvents_ = false;
+            }};
             registry_.deselect(id, [](SelectablesRegistry<Event>::ItemWithId const& itemWithId) -> bool {
                 if (!itemWithId.item)
                     return false;
                 return itemWithId.item.value()(itemWithId.id);
             });
-            executingEvents_ = false;
         }
 
+        /**
+         * @brief Executes all active events, then the after effects and the delayed functions. Can also be called by an
+         * event, that one continues afterwards.
+         */
         void executeActiveEvents()
         {
             executingEvents_ = true;
+            const auto resetExecuting = ScopeExit{[this]() noexcept {
+                executingEvents_ = false;
+            }};
             registry_.deselectAll([](SelectablesRegistry<Event>::ItemWithId const& itemWithId) -> bool {
                 if (!itemWithId.item)
                     return false;
