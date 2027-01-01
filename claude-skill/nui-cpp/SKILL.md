@@ -292,6 +292,25 @@ div{}(
 )
 ```
 
+### Renderers only read
+
+Functions that render must not change **any** `Observed`, also not an unrelated one, and must not call
+`executeActiveEventsImmediately()`. This applies to the functions after `Nui::range` and `Nui::observe` and
+to those given to `.generate`. Breaking it shows wrong content or uses freed memory.
+```cpp
+div{}(
+    Nui::range(items),
+    [&](long long, auto const& item) -> Nui::ElementRenderer {
+        // items.erase(items.begin());   // forbidden
+        // count = items.size();         // forbidden, use Nui::observe(items) where the count is shown
+        return button{
+            onClick = [&](Nui::val) { items.clear(); }   // fine, runs later as an event handler
+        }(item);
+    }
+)
+```
+Creating new `Observed` values in a renderer, for example as members of a component, is fine.
+
 ---
 
 ## Range Rendering
@@ -966,3 +985,4 @@ A generic lambda (`[](auto event)`) receives a plain `Nui::val`.
 12. **Rows with `Observed` members stored by value** -- hold them by `std::shared_ptr`, otherwise growing or erasing moves them away from their elements.
 13. **Showing one range renderer twice** -- only the last element updates. Build a renderer per place.
 14. **Changing a container in its own `smartListen`** -- invalidates the position the caller is still using. Change something else instead.
+15. **Changing an `Observed` in a renderer** -- renderers only read. Change values in event handlers.

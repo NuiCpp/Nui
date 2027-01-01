@@ -284,6 +284,11 @@ namespace Nui
     ObservedValueCombinator(std::tuple<Detail::ObservedAddReference_t<ObservedValues>...>)
         -> ObservedValueCombinator<std::decay_t<Detail::ObservedAddReference_t<ObservedValues>>...>;
 
+    /**
+     * @brief Calls the function that follows, or the one given to generate, again when one of the values changes.
+     *
+     * That function must not change these or any other observed values, and must not execute events.
+     */
     template <typename... ObservedValues>
     requires(IsObservedLike<ObservedValues> && ...)
     ObservedValueCombinator<std::decay_t<Detail::ObservedAddReference_t<ObservedValues>>...>
