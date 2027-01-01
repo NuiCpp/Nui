@@ -272,6 +272,20 @@ namespace Nui::Detail
             if (!valueRange)
                 return InvalidateRange;
 
+            if (ownContext().isErasing())
+            {
+                // A destructor of an erased row updates the page, the rows can not be read yet. Elements of erased and of
+                // replaced rows leave, because what they show can be gone.
+                const bool clear = initial || ownContext().isFullRangeUpdate();
+                const auto modified = ownContext().takeModificationsAfterErase();
+                const auto erased = ownContext().takeTrackedRanges();
+                if (clear || !erasures(parent, erased) || !erasures(parent, modified))
+                    parent->clearChildren();
+                else if (modified.empty())
+                    ownContext().reset();
+                return KeepRange;
+            }
+
             // Regenerate all elements if necessary:
             if (fullRangeUpdate(parent, initial))
                 return KeepRange;
@@ -329,6 +343,7 @@ namespace Nui::Detail
                         },
                     });
                 valueRange->attachEvent(eventId);
+                this->ownContext().eventId(eventId);
                 materialized->setChildrenEvent(eventId);
                 updateChildren(true);
             }
@@ -355,7 +370,11 @@ namespace Nui::Detail
             if (!parent || attachedTo_.expired())
                 return InvalidateRange;
 
-            fullRangeUpdate(parent, true /* force always */);
+            // The rows can not be read yet, a destructor of one of them updates the page.
+            if (this->ownContext().isErasing())
+                parent->clearChildren();
+            else
+                fullRangeUpdate(parent, true /* force always */);
             return KeepRange;
         }
 
@@ -378,6 +397,7 @@ namespace Nui::Detail
                         },
                     });
                 valueRange->attachEvent(eventId);
+                this->ownContext().eventId(eventId);
                 materialized->setChildrenEvent(eventId);
                 updateChildren(true);
             }
