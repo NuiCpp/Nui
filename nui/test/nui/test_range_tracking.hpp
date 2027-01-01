@@ -13,6 +13,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <list>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -1114,6 +1115,286 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
 
         EXPECT_EQ(getChildrenBodyTextConcat(parent), "abcd");
+    }
+
+    TEST_F(TestRangeTracking, ShownListCanBeAssignedToItself)
+    {
+        Nui::val parent;
+        auto rows = makeRows<std::vector>(3);
+        rangeTextBodyRender(rows, parent);
+
+        rows = rows.value();
+
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(rows.value(), (std::vector<std::string>{"1", "2", "3"}));
+        rowParityTest(rows, parent);
+    }
+
+    TEST_F(TestRangeTracking, ClearingAShownListKeepsItsCapacity)
+    {
+        Nui::val parent;
+        auto rows = makeRows<std::vector>(3);
+        rows.reserve(100);
+        rangeTextBodyRender(rows, parent);
+
+        rows.clear();
+
+        EXPECT_GE(rows.capacity(), 100u);
+    }
+
+    TEST_F(TestRangeOwnedRows, EveryRemovedRowCanUpdateThePageWhenItIsDestroyed)
+    {
+        const std::vector<std::pair<std::string, std::function<void(Rows&)>>> removals{
+            {"clear",
+             [](Rows& rows) {
+                 rows.clear();
+             }},
+            {"assign rows",
+             [this](Rows& rows) {
+                 std::vector<std::unique_ptr<Row>> list;
+                 list.push_back(makeRow());
+                 rows = std::move(list);
+             }},
+            {"assign from iterators",
+             [this](Rows& rows) {
+                 std::vector<std::unique_ptr<Row>> list;
+                 list.push_back(makeRow());
+                 rows.assign(std::make_move_iterator(list.begin()), std::make_move_iterator(list.end()));
+             }},
+            {"assignChecked",
+             [this](Rows& rows) {
+                 std::vector<std::unique_ptr<Row>> list;
+                 list.push_back(makeRow());
+                 rows.assignChecked(std::move(list));
+             }},
+            {"resize to nothing",
+             [](Rows& rows) {
+                 rows.resize(0);
+             }},
+            {"resize",
+             [](Rows& rows) {
+                 rows.resize(2);
+             }},
+            {"erase two",
+             [](Rows& rows) {
+                 rows.erase(rows.cbegin() + 1, rows.cbegin() + 3);
+             }},
+            {"erase one",
+             [](Rows& rows) {
+                 rows.erase(rows.cbegin() + 1);
+             }},
+            {"pop_back",
+             [](Rows& rows) {
+                 rows.pop_back();
+             }},
+        };
+        for (auto const& [name, remove] : removals)
+        {
+            for (bool const pendingInsert : {false, true})
+            {
+                // Which one is destroyed last is up to the container, so each of them updates the page once.
+                for (std::size_t updating = 0; updating != 5; ++updating)
+                {
+                    Rows rows;
+                    fillAndRender(rows, pendingInsert ? 4 : 5);
+                    if (pendingInsert)
+                        rows.push_back(makeRow());
+                    changeEveryLabel(rows);
+                    auto& label = *rows.value()[updating]->label;
+                    label.onDestroy = [&label]() {
+                        // Members of a row can be gone already when one of them updates the page.
+                        label.rowExists = false;
+                        globalEventContext.executeActiveEventsImmediately();
+                    };
+                    remove(rows);
+                    globalEventContext.executeActiveEventsImmediately();
+
+                    expectShown(rows);
+                    ASSERT_FALSE(HasFailure()) << name << ", row " << updating << ", insert " << pendingInsert;
+                    label.onDestroy = {};
+                }
+            }
+        }
+    }
+
+    TEST_F(TestRangeOwnedRows, RowsHeldByValueCanOwnAComponentThatUpdatesThePage)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        struct Tab
+        {
+            std::unique_ptr<Row> component;
+        };
+        const std::vector<std::pair<std::string, std::function<void(Observed<std::vector<Tab>>&)>>> removals{
+            {"clear",
+             [](auto& tabs) {
+                 tabs.clear();
+             }},
+            {"assign",
+             [this](auto& tabs) {
+                 std::vector<Tab> list;
+                 list.push_back(Tab{makeRow()});
+                 tabs = std::move(list);
+             }},
+            {"replace one and erase two others",
+             [this](auto& tabs) {
+                 tabs[3] = Tab{makeRow()};
+                 tabs.erase(tabs.cbegin(), tabs.cbegin() + 2);
+             }},
+        };
+        for (auto const& [name, remove] : removals)
+        {
+            for (std::size_t updating = 0; updating != 2; ++updating)
+            {
+                Nui::val parent;
+                Observed<std::vector<Tab>> tabs;
+                for (int i = 0; i != 4; ++i)
+                    tabs.value().push_back(Tab{makeRow()});
+                render(body{reference = parent}(range(tabs), [this](long long, Tab const& tab) {
+                    return div{}(observe(tab.component->label->text), [this, label = tab.component->label]() {
+                        if (!label->rowExists)
+                            ++updatedWithoutRow_;
+                        return label->text.value();
+                    });
+                }));
+                globalEventContext.executeActiveEventsImmediately();
+
+                for (auto const& tab : tabs.value())
+                    tab.component->label->text += "'";
+                auto& label = *tabs.value()[updating].component->label;
+                label.onDestroy = []() {
+                    globalEventContext.executeActiveEventsImmediately();
+                };
+                remove(tabs);
+                globalEventContext.executeActiveEventsImmediately();
+
+                std::string expected;
+                for (auto const& tab : tabs.value())
+                    expected += tab.component->label->text.value();
+                EXPECT_EQ(getChildrenBodyTextConcat(parent), expected) << name << ", row " << updating;
+                EXPECT_EQ(updatedWithoutRow_, 0) << name << ", row " << updating;
+                label.onDestroy = {};
+            }
+        }
+    }
+
+    TEST_F(TestRangeOwnedRows, RemovedRowsCanUpdateThePageWhenTheListIsShownByObserve)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        const std::vector<std::pair<std::string, std::function<void(Rows&)>>> removals{
+            {"clear",
+             [](Rows& rows) {
+                 rows.clear();
+             }},
+            {"erase",
+             [](Rows& rows) {
+                 rows.erase(rows.cbegin(), rows.cbegin() + 2);
+             }},
+        };
+        for (auto const& [name, remove] : removals)
+        {
+            for (bool const pendingChange : {false, true})
+            {
+                for (std::size_t updating = 0; updating != 2; ++updating)
+                {
+                    Nui::val parent;
+                    Rows rows;
+                    for (int i = 0; i != 3; ++i)
+                        rows.value().push_back(makeRow());
+                    render(body{reference = parent}(observe(rows), [&]() -> Nui::ElementRenderer {
+                        std::vector<Nui::ElementRenderer> elements{div{}("<")};
+                        for (auto const& row : rows.value())
+                        {
+                            elements.push_back(div{}(observe(row->label->text), [this, label = row->label]() {
+                                if (!label->rowExists)
+                                    ++updatedWithoutRow_;
+                                return label->text.value();
+                            }));
+                        }
+                        return div{}(elements);
+                    }));
+                    globalEventContext.executeActiveEventsImmediately();
+
+                    if (pendingChange)
+                        rows.push_back(makeRow());
+                    changeEveryLabel(rows);
+                    auto& label = *rows.value()[updating]->label;
+                    label.onDestroy = []() {
+                        globalEventContext.executeActiveEventsImmediately();
+                    };
+                    remove(rows);
+                    globalEventContext.executeActiveEventsImmediately();
+
+                    std::string expected = "<";
+                    for (auto const& row : rows.value())
+                        expected += row->label->text.value();
+                    Nui::val list = parent["children"][0];
+                    EXPECT_EQ(getChildrenBodyTextConcat(list), expected);
+                    EXPECT_EQ(updatedWithoutRow_, 0);
+                    ASSERT_FALSE(HasFailure()) << name << ", row " << updating << ", pending " << pendingChange;
+                    label.onDestroy = {};
+                }
+            }
+        }
+    }
+
+    TEST_F(TestRangeOwnedRows, RowsStayWhenAListenerAddsSomeWhileTheLastOneIsRemoved)
+    {
+        Rows rows;
+        Observed<int> trigger{0};
+        fillAndRender(rows, 3);
+        listen(trigger, [&](int) {
+            rows.push_back(makeRow());
+            rows.push_back(makeRow());
+        });
+
+        rows.push_back(makeRow());
+        trigger = 1;
+        // Applies the pending row first, which calls the listener.
+        rows.pop_back();
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(rows.size(), 5u);
+        EXPECT_EQ(std::count(rows.value().begin(), rows.value().end(), nullptr), 0);
+    }
+
+    TEST_F(TestRangeTracking, ListenerThatBelongsToARemovedRowIsNotCalled)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        struct Row
+        {
+            Observed<std::string> text{"text"};
+            ListenRemover<Observed<std::string>> listener{};
+        };
+        Nui::val parent;
+        Observed<std::list<Row>> rows;
+        int calls = 0;
+        for (int i = 0; i != 3; ++i)
+        {
+            auto& row = rows.value().emplace_back();
+            row.listener = smartListen(row.text, [&calls](std::string const&) {
+                ++calls;
+            });
+        }
+        render(body{reference = parent}(range(rows), [](long long, Row const& row) {
+            return div{}(row.text);
+        }));
+        globalEventContext.executeActiveEventsImmediately();
+
+        rows.pop_back();
+        rows.pop_front();
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(calls, 0);
+        EXPECT_EQ(getChildrenBodyTextConcat(parent), "text");
     }
 
     // Not guaranteed: mixed changes can be applied right away, which destroys the component. Can be removed when it

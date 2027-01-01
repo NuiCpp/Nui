@@ -121,6 +121,14 @@ namespace Nui
         }
 
         /**
+         * @brief Returns whether any event was activated and waits for the next execution.
+         */
+        bool hasActiveEvents() const
+        {
+            return impl_->eventRegistry().hasActiveEvents();
+        }
+
+        /**
          * @brief Can be used to check if events are currently being executed. This is useful to avoid infinite
          * recursion.
          */

@@ -741,14 +741,8 @@ namespace Nui
         {
             if (this != &other)
             {
-                forEachReaderContext([](RangeEventContext& c) {
-                    c.reset(true);
-                });
-                other.forEachReaderContext([](RangeEventContext& c) {
-                    c.reset(true);
-                });
-                ModifiableObserved<ContainerT, Tags>::operator=(
-                    static_cast<ModifiableObserved<ContainerT, Tags>&&>(other));
+                *this = std::move(other.contained_);
+                other.update(true);
             }
             return *this;
         }
@@ -764,9 +758,25 @@ namespace Nui
         template <typename T = ContainerT>
         ObservedContainer& operator=(T&& t)
         {
-            contained_ = std::forward<T>(t);
-            forEachReaderContext([](RangeEventContext& c) { c.reset(true); });
-            update();
+            if constexpr (keepsReplacedRows && std::is_same_v<T, ContainerT>)
+            {
+                const auto old = std::exchange(contained_, std::move(t));
+                update(true);
+            }
+            else
+            {
+                replaceRows([&t](ContainerT& rows) {
+                    rows = std::forward<T>(t);
+                });
+            }
+            return *this;
+        }
+        template <typename T = ContainerT>
+        requires std::equality_comparable_with<ContainerT, T>
+        ObservedContainer& assignChecked(T&& other)
+        {
+            if (contained_ != other)
+                *this = std::forward<T>(other);
             return *this;
         }
         /// Ranges show the new rows after the next update of this container. Until then, nothing that the elements of
@@ -780,22 +790,22 @@ namespace Nui
         }
         void assign(size_type count, const value_type& value)
         {
-            contained_.assign(count, value);
-            forEachReaderContext([](RangeEventContext& c) { c.reset(true); });
-            update();
+            replaceRows([&](ContainerT& rows) {
+                rows.assign(count, value);
+            });
         }
         template <typename Iterator>
         void assign(Iterator first, Iterator last)
         {
-            contained_.assign(first, last);
-            forEachReaderContext([](RangeEventContext& c) { c.reset(true); });
-            update();
+            replaceRows([&](ContainerT& rows) {
+                rows.assign(first, last);
+            });
         }
         void assign(std::initializer_list<value_type> ilist)
         {
-            contained_.assign(ilist);
-            forEachReaderContext([](RangeEventContext& c) { c.reset(true); });
-            update();
+            replaceRows([&](ContainerT& rows) {
+                rows.assign(ilist);
+            });
         }
 
         // Element access
@@ -924,9 +934,9 @@ namespace Nui
         // Modifiers
         void clear()
         {
-            contained_.clear();
-            forEachReaderContext([](RangeEventContext& c) { c.reset(true); });
-            update();
+            replaceRows([](ContainerT& rows) {
+                rows.clear();
+            });
         }
         template <typename U = ContainerT>
         Detail::PickFirst_t<
@@ -1404,9 +1414,41 @@ namespace Nui
             }
         }
 
-        /// @return Rows that have to be kept until the erase is tracked. A destructor of a row can update the page,
-        /// which renders the pending modifications from the container. That must not happen while the container shifts
-        /// its rows.
+        /// Old rows are destroyed after the change is tracked. Their destructors can update the page, which must not
+        /// happen while the container changes, or while elements of destroyed rows are still shown.
+        static constexpr bool keepsReplacedRows =
+            !std::is_trivially_destructible_v<value_type> && requires(ContainerT& container) { container.front(); };
+
+        /// What shows the list with observe is not attached while its event waits for the update.
+        bool mayShowRows() const
+        {
+            return !contained_.empty() &&
+                (this->totalAttachedEventCount() != 0 || ObservedBase::eventContext_->hasActiveEvents());
+        }
+
+        /// @param fill Gives the new rows to the container it is called with.
+        template <typename Fn>
+        void replaceRows(Fn const& fill)
+        {
+            if constexpr (keepsReplacedRows)
+            {
+                if (mayShowRows())
+                {
+                    ContainerT rows{contained_.get_allocator()};
+                    // Rows that are added later do not move in memory, if they did not before.
+                    if constexpr (requires { rows.reserve(contained_.capacity()); })
+                        rows.reserve(contained_.capacity());
+                    fill(rows);
+                    const auto old = std::exchange(contained_, std::move(rows));
+                    update(true);
+                    return;
+                }
+            }
+            fill(contained_);
+            update(true);
+        }
+
+        /// @return Rows that have to be kept until the erase is tracked.
         [[nodiscard]] std::vector<value_type> eraseNotify(std::size_t index, std::size_t high)
         {
             bool anyFixup = false;
@@ -1417,20 +1459,26 @@ namespace Nui
                 if (c.hasModifications())
                     anyModification = true;
             });
-            std::vector<value_type> erased;
+            const auto sizeBefore = contained_.size();
             if (anyFixup) // FORCE update:
             {
                 update();
                 ObservedBase::eventContext_->executeActiveEventsImmediately();
             }
-            else if constexpr (
-                std::random_access_iterator<typename ContainerT::iterator> &&
-                std::is_move_constructible_v<value_type> && !std::is_trivially_destructible_v<value_type>)
+            std::vector<value_type> erased;
+            if constexpr (!std::is_trivially_destructible_v<value_type> && std::is_move_constructible_v<value_type>)
             {
-                if (anyModification)
+                // Moving a pointer does nothing else, but an Observed inside of a row activates its events when it
+                // moves. Such rows are only moved when pending modifications could be rendered from a changing
+                // container.
+                bool keep = anyModification && !anyFixup;
+                // A listener can change the list during the update, then these are other rows.
+                if constexpr (requires { typename value_type::element_type; })
+                    keep = mayShowRows() && contained_.size() == sizeBefore;
+                if (keep)
                 {
-                    const auto first = contained_.begin() + static_cast<difference_type>(index);
-                    const auto last = contained_.begin() + static_cast<difference_type>(high + 1);
+                    const auto first = std::next(contained_.begin(), static_cast<difference_type>(index));
+                    const auto last = std::next(first, static_cast<difference_type>(high + 1 - index));
                     erased.assign(std::make_move_iterator(first), std::make_move_iterator(last));
                 }
             }
