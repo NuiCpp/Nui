@@ -3,6 +3,7 @@
 #include <nui/frontend/elements/impl/html_element.hpp>
 #include <nui/frontend/elements/impl/html_element_bridges.hpp>
 #include <nui/event_system/event_context.hpp>
+#include <nui/event_system/rendered_context.hpp>
 #include <nui/frontend/dom/browser.hpp>
 #include <nui/frontend/dom/childless_element.hpp>
 #include <nui/utility/tuple_for_each.hpp>
@@ -427,6 +428,7 @@ namespace Nui::Dom
 
     inline std::shared_ptr<Element> makeStandaloneElement(std::invocable<Element&, Renderer const&> auto&& fn)
     {
+        const Nui::Detail::RenderedContextScope scope{globalEventContext};
         auto elem = std::make_shared<Element>();
         fn(*elem, Renderer{.type = RendererType::Emplace});
         return elem;
