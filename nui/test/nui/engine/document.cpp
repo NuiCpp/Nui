@@ -13,20 +13,6 @@ namespace Nui::Tests::Engine
 {
     namespace
     {
-        // inefficient but simple
-        void cleanUndefinedDom(Nui::val v)
-        {
-            if (!v.isNull() && !v.isUndefined() && v.hasOwnProperty("children"))
-            {
-                auto& children = v["children"].template as<Array&>();
-                auto& nodes = v["childNodes"].template as<Array&>();
-                nodes.clearUndefinedAndNull();
-                children.clearUndefinedAndNull();
-                for (auto& child : children)
-                    cleanUndefinedDom(Nui::val{child});
-            }
-        }
-
         Nui::val createBasicElement(Nui::val tag)
         {
             auto elem = Nui::val::object();
@@ -86,12 +72,13 @@ namespace Nui::Tests::Engine
                          }
                          return self;
                      }});
-            elem.set("remove", Function{[self = elem]() -> Nui::val {
-                         allValues[*self.handle()] = nullptr;
-                         if (!globalObject.has("document"))
-                             return Nui::val::undefined();
-                         if (Nui::val::global("document").hasOwnProperty("body"))
-                             cleanUndefinedDom(Nui::val::global("document")["body"]);
+            elem.set("remove", Function{[self = elem]() mutable -> Nui::val {
+                         // Only leaves its parent, it can be put into the page again.
+                         if (self.hasOwnProperty("parentNode"))
+                         {
+                             self["parentNode"].call<void>("removeChild", self);
+                             self.delete_("parentNode");
+                         }
                          return Nui::val::undefined();
                      }});
             elem.set("before", Function{[self = elem](Nui::val value) -> Nui::val {
@@ -184,10 +171,15 @@ namespace Nui::Tests::Engine
                 });
             elem.set("replaceChildren", Function{[self = elem]() -> Nui::val {
                          auto& nodes = self["childNodes"].template as<Array&>();
+                         // They only leave their parent, like with remove.
                          for (auto const& node : nodes)
-                             allValues[*node] = nullptr;
-                         nodes.clearUndefinedAndNull();
-                         self["children"].template as<Array&>().clearUndefinedAndNull();
+                             Nui::val{node}.delete_("parentNode");
+                         auto& children = self["children"].template as<Array&>();
+                         for (auto* container : {&nodes, &children})
+                         {
+                             while (!container->empty())
+                                 container->erase(container->begin());
+                         }
                          return Nui::val::undefined();
                      }});
             return elem;
