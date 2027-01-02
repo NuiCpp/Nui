@@ -1,8 +1,7 @@
 #include "rpc_message.hpp"
 
-#include <fmt/format.h>
-
 #include <exception>
+#include <format>
 #include <string>
 #include <string_view>
 
@@ -10,7 +9,7 @@ namespace Nui::Detail
 {
     std::string bindScript(std::string const& name)
     {
-        return fmt::format(
+        return std::format(
             R"(
                 (() => {{
                     const name = "{}";
@@ -36,7 +35,7 @@ namespace Nui::Detail
     //---------------------------------------------------------------------------------------------------------------------
     std::string unbindScript(std::string const& name)
     {
-        return fmt::format(
+        return std::format(
             R"(
                 (() => {{
                     const name = "{}";
@@ -107,7 +106,7 @@ namespace Nui::Detail
         catch (std::exception const& exception)
         {
             handlers.onRpcError(
-                fmt::format(
+                std::format(
                     "Exception in webview message handler for message: {}\nException: {}", message, exception.what()));
         }
     }

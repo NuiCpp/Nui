@@ -7,7 +7,7 @@ Rename the project "nui-template" in your cmake file to what your project is cal
 
 ## Dependencies
 You need the following things installed to get going.
-- clang 15 oder higher.
+- clang 17 or higher.
 - npm (available from the environment variable PATH)
 - boost
 - libcurl

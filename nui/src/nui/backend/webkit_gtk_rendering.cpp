@@ -1,14 +1,13 @@
 #include <nui/backend/webkit_gtk_rendering.hpp>
 
 #if !defined(_WIN32) && !defined(__APPLE__) && !defined(NUI_ENGINE_CEF)
-#    include <fmt/format.h>
-
 #    include <unistd.h>
 
 #    include <algorithm>
 #    include <array>
 #    include <cstdlib>
 #    include <filesystem>
+#    include <format>
 #    include <fstream>
 #    include <functional>
 #    include <optional>
@@ -122,7 +121,7 @@ namespace Nui
                 const auto deviceClass = readFirstLine(device / "class");
                 if (!deviceClass)
                 {
-                    reason = fmt::format("the class of PCI device {} is unreadable", deviceName);
+                    reason = std::format("the class of PCI device {} is unreadable", deviceName);
                     return;
                 }
                 if (!deviceClass->starts_with("0x03"))
@@ -130,9 +129,9 @@ namespace Nui
 
                 const auto vendor = readFirstLine(device / "vendor");
                 if (!vendor)
-                    reason = fmt::format("the vendor of display device {} is unreadable", deviceName);
+                    reason = std::format("the vendor of display device {} is unreadable", deviceName);
                 else if (*vendor == nvidiaVendorId)
-                    reason = fmt::format("{} is an NVIDIA display device", deviceName);
+                    reason = std::format("{} is an NVIDIA display device", deviceName);
             });
             return reason;
         }
@@ -164,7 +163,7 @@ namespace Nui
 
         WebKitGtkRenderingConfiguration disabled(std::string_view reason)
         {
-            return {.decision = DmabufRendererDecision::Disabled, .reason = fmt::format("disabled, {}", reason)};
+            return {.decision = DmabufRendererDecision::Disabled, .reason = std::format("disabled, {}", reason)};
         }
 
         WebKitGtkRenderingConfiguration decideDmabufRenderer(SystemPaths const& paths)
@@ -174,7 +173,7 @@ namespace Nui
                 if (std::getenv(variable) != nullptr)
                     return {
                         .decision = DmabufRendererDecision::KeptEnvironment,
-                        .reason = fmt::format("left to the environment, {} is set", variable),
+                        .reason = std::format("left to the environment, {} is set", variable),
                     };
             }
 
@@ -195,9 +194,9 @@ namespace Nui
             for (auto const& card : cards)
             {
                 if (card.driver.empty())
-                    return disabled(fmt::format("the driver of {} is unknown", card.name));
+                    return disabled(std::format("the driver of {} is unknown", card.name));
                 if (std::ranges::find(verifiedDrivers, card.driver) == verifiedDrivers.end())
-                    return disabled(fmt::format("{} uses the unverified driver {}", card.name, card.driver));
+                    return disabled(std::format("{} uses the unverified driver {}", card.name, card.driver));
 
                 renderNodeAccessible =
                     renderNodeAccessible || std::ranges::any_of(card.renderNodes, [&](auto const& node) {

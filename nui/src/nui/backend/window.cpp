@@ -12,7 +12,6 @@
 
 #include <webview/webview.h>
 #include <roar/mime_type.hpp>
-#include <fmt/format.h>
 #include <nlohmann/json.hpp>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/thread_pool.hpp>
@@ -23,6 +22,7 @@
 #    include <objc/NSObjCRuntime.h>
 #    include <CoreGraphics/CoreGraphics.h>
 #    include <pthread.h>
+#    include <format>
 #elif __linux__
 #    include <gtk/gtk.h>
 #    include <libsoup/soup.h>

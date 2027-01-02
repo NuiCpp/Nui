@@ -70,7 +70,7 @@ macro(_nui_configure_macos_bundle)
     if (CMAKE_OSX_DEPLOYMENT_TARGET)
         set(NUI_BUNDLE_MINIMUM_SYSTEM "${CMAKE_OSX_DEPLOYMENT_TARGET}")
     else()
-        set(NUI_BUNDLE_MINIMUM_SYSTEM "13.0")
+        set(NUI_BUNDLE_MINIMUM_SYSTEM "13.3")
     endif()
 
     if (NUI_APP_INFO_PLIST)

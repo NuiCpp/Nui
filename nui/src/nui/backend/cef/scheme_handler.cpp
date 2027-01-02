@@ -4,8 +4,6 @@
 #include <include/cef_parser.h>
 #include <include/cef_resource_handler.h>
 
-#include <fmt/format.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -13,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <exception>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -609,7 +608,7 @@ namespace Nui::Detail::Cef
                 reasonPhrase_ = "Partial Content";
                 remaining_ = last - first + 1u;
                 responseLength_ = static_cast<int64_t>(*remaining_);
-                headers_.emplace("Content-Range", fmt::format("bytes {}-{}/{}", first, last, total));
+                headers_.emplace("Content-Range", std::format("bytes {}-{}/{}", first, last, total));
             }
 
             void unsatisfiable(std::uint64_t total)
@@ -618,7 +617,7 @@ namespace Nui::Detail::Cef
                 statusCode_ = 416;
                 reasonPhrase_ = "Range Not Satisfiable";
                 responseLength_ = 0;
-                headers_.emplace("Content-Range", fmt::format("bytes */{}", total));
+                headers_.emplace("Content-Range", std::format("bytes */{}", total));
             }
 
             std::shared_ptr<WindowShared> window_;

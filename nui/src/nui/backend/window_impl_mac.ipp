@@ -133,7 +133,7 @@ namespace Nui
             method_getImplementation(class_getInstanceMethod(delegateClass, shouldClose)) != shouldCloseImplementation)
         {
             throw std::runtime_error(
-                fmt::format(
+                std::format(
                     "The webview delegate {} already implements windowShouldClose:", class_getName(delegateClass)));
         }
 
