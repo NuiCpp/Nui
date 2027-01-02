@@ -7,7 +7,6 @@
 
 #include <traits/functions.hpp>
 #include <nlohmann/json.hpp>
-#include <fmt/format.h>
 
 #include <memory>
 #include <string>

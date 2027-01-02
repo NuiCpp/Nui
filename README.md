@@ -22,7 +22,7 @@ A template to get going can be found here: [Template](https://github.com/NuiCpp/
 Tested on:
   - Ubuntu (using clang20 and libc++) ![example workflow](https://github.com/NuiCpp/Nui/actions/workflows/ubuntu.yml/badge.svg)
   - Windows (using clang20 and current msys libstdc++) ![example workflow](https://github.com/NuiCpp/Nui/actions/workflows/windows.yml/badge.svg)
-  - MacOS 13: (using clang16) ![example workflow](https://github.com/NuiCpp/Nui/actions/workflows/macos_13.yml/badge.svg)
+  - MacOS (using clang19, needs 13.3 or newer) ![example workflow](https://github.com/NuiCpp/Nui/actions/workflows/macos_13.yml/badge.svg)
 
 Not automatically tested but should work:
   - Windows with Visual Studio, vcpkg and clang_cl
@@ -88,7 +88,6 @@ Nui uses the following dependencies:
 - emscripten - [Custom LICENSE](https://github.com/emscripten-core/emscripten/blob/main/LICENSE)
 - A nui maintained fork of webview/webview https://github.com/webview/webview - [MIT LICENSE](https://github.com/webview/webview/blob/master/LICENSE)
 - boost under BSL License
-- fmt https://github.com/fmtlib/fmt - [Custom MIT-like LICENSE](https://github.com/fmtlib/fmt/blob/master/LICENSE)
 - gtest https://github.com/google/googletest - [BSD 3-Clause LICENSE](https://github.com/google/googletest/blob/main/LICENSE)
 - 5cript/interval-tree https://github.com/5cript/interval-tree - [CC0-1.0 LICENSE](https://github.com/5cript/interval-tree/blob/master/LICENSE)
 - nlohmann/json https://github.com/nlohmann/json - [MIT LICENSE](https://github.com/nlohmann/json/blob/develop/LICENSE.MIT)

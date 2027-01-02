@@ -34,7 +34,6 @@ target_link_libraries(
         project-settings
     PUBLIC
         traits-library
-        fmt::fmt
         portable_file_dialogs
         nlohmann_json::nlohmann_json
         roar::curl

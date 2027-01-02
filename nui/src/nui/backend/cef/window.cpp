@@ -14,7 +14,6 @@
 #include <nui/cef/client_hooks.hpp>
 #include <nui/window.hpp>
 
-#include <fmt/format.h>
 #include <boost/asio/thread_pool.hpp>
 
 #include <include/cef_command_line.h>
@@ -26,6 +25,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
+#include <format>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -933,7 +933,7 @@ namespace Nui
                 return Detail::Cef::makeTextMessage(Detail::Cef::addAppHostMessageName, authority);
             });
         }
-        navigate(fmt::format("https://{}/index.html", authority));
+        navigate(std::format("https://{}/index.html", authority));
     }
     //---------------------------------------------------------------------------------------------------------------------
     void Window::setHtmlThroughFilesystem(std::string_view html)
@@ -1136,6 +1136,6 @@ namespace Nui::Cef
         const auto handle = nativeWindowHandle(window);
         if (handle.kind != NativeWindowHandle::Kind::X11)
             return {};
-        return fmt::format("x11:{:x}", handle.value);
+        return std::format("x11:{:x}", handle.value);
     }
 }

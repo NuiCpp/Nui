@@ -1,7 +1,5 @@
 #include "instance_slot.hpp"
 
-#include <fmt/format.h>
-
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/socket.h>
@@ -12,6 +10,7 @@
 #include <cerrno>
 #include <charconv>
 #include <cstring>
+#include <format>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -220,7 +219,7 @@ namespace Nui::Detail::Cef
         std::filesystem::create_directories(root, filesystemError);
         if (filesystemError)
         {
-            error = fmt::format("Cannot create {}: {}", root.string(), filesystemError.message());
+            error = std::format("Cannot create {}: {}", root.string(), filesystemError.message());
             return std::nullopt;
         }
 
@@ -234,19 +233,19 @@ namespace Nui::Detail::Cef
             versionLock = openLockFile(versionLockPath);
             if (*versionLock < 0)
             {
-                error = fmt::format("Cannot open {}: {}", versionLockPath.string(), std::strerror(errno));
+                error = std::format("Cannot open {}: {}", versionLockPath.string(), std::strerror(errno));
                 return std::nullopt;
             }
             if (!lockBlocking(*versionLock, LOCK_SH))
             {
-                error = fmt::format("Cannot lock {}: {}", versionLockPath.string(), std::strerror(errno));
+                error = std::format("Cannot lock {}: {}", versionLockPath.string(), std::strerror(errno));
                 return std::nullopt;
             }
             versionLocked = lockedFileIsCurrent(*versionLock, versionLockPath);
         }
         if (!versionLocked)
         {
-            error = fmt::format("Cannot lock {}: the lock file keeps being replaced", versionLockPath.string());
+            error = std::format("Cannot lock {}: the lock file keeps being replaced", versionLockPath.string());
             return std::nullopt;
         }
         pruneOlderVersions(root, version);
@@ -255,7 +254,7 @@ namespace Nui::Detail::Cef
         std::filesystem::create_directories(hostDirectory, filesystemError);
         if (filesystemError)
         {
-            error = fmt::format("Cannot create {}: {}", hostDirectory.string(), filesystemError.message());
+            error = std::format("Cannot create {}: {}", hostDirectory.string(), filesystemError.message());
             return std::nullopt;
         }
 
@@ -264,7 +263,7 @@ namespace Nui::Detail::Cef
         const auto tableLock = openLockFile(hostDirectory / "slots.lock");
         if (*tableLock < 0 || !lockBlocking(*tableLock, LOCK_EX))
         {
-            error = fmt::format("Cannot lock the slot table in {}: {}", hostDirectory.string(), std::strerror(errno));
+            error = std::format("Cannot lock the slot table in {}: {}", hostDirectory.string(), std::strerror(errno));
             return std::nullopt;
         }
 
@@ -274,7 +273,7 @@ namespace Nui::Detail::Cef
         {
             if (slot == maximumSlots)
             {
-                error = fmt::format("All {} cache slots in {} are in use", maximumSlots, hostDirectory.string());
+                error = std::format("All {} cache slots in {} are in use", maximumSlots, hostDirectory.string());
                 return std::nullopt;
             }
             const auto directory = hostDirectory / std::to_string(slot);
@@ -283,13 +282,13 @@ namespace Nui::Detail::Cef
             auto slotLock = openLockFile(lockPath);
             if (*slotLock < 0)
             {
-                error = fmt::format("Cannot open {}: {}", lockPath.string(), std::strerror(errno));
+                error = std::format("Cannot open {}: {}", lockPath.string(), std::strerror(errno));
                 return std::nullopt;
             }
             const auto result = tryLock(*slotLock, LOCK_EX);
             if (result == LockResult::Failed)
             {
-                error = fmt::format("Cannot lock {}: {}", lockPath.string(), std::strerror(errno));
+                error = std::format("Cannot lock {}: {}", lockPath.string(), std::strerror(errno));
                 return std::nullopt;
             }
             if (result == LockResult::Busy || !lockedFileIsCurrent(*slotLock, lockPath) || chromiumOwnerAlive(directory))

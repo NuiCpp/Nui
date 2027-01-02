@@ -2,9 +2,6 @@
 
 #include <boost/program_options.hpp>
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
-
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -443,15 +440,6 @@ int main(int argc, char** argv)
         ss << std::cin.rdbuf();
         content = ss.str();
     }
-
-    // const auto knownElems = knownElements();
-    // const auto knownAttrs = knownAttributes();
-    // const auto knownSvgElems = knownSvgElements();
-    // const auto knownSvgAttrs = knownSvgAttributes();
-    // std::cerr << "Known Elements: " << fmt::format("{}", fmt::join(knownElems, ", ")) << "\n\n";
-    // std::cerr << "Known Attributes: " << fmt::format("{}", fmt::join(knownAttrs, ", ")) << "\n\n";
-    // std::cerr << "Known SVG Elements: " << fmt::format("{}", fmt::join(knownSvgElems, ", ")) << "\n\n";
-    // std::cerr << "Known SVG Attributes: " << fmt::format("{}", fmt::join(knownSvgAttrs, ", ")) << "\n\n";
 
     std::optional<std::filesystem::path> outputFile{std::nullopt};
     if (vm.contains("output"))

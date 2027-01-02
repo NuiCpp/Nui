@@ -6,14 +6,12 @@ add_executable(xml-to-nui main.cpp)
 target_compile_features(xml-to-nui PRIVATE cxx_std_20)
 
 find_package(pugixml REQUIRED)
-find_package(fmt REQUIRED)
 find_package(Boost CONFIG 1.81.0 REQUIRED COMPONENTS program_options)
 
 target_link_libraries(
     xml-to-nui
     PRIVATE
         pugixml::pugixml
-        fmt::fmt
         Boost::program_options
 )
 

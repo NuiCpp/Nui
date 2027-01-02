@@ -22,7 +22,6 @@
 
 #include <boost/asio/post.hpp>
 #include <boost/asio/thread_pool.hpp>
-#include <fmt/format.h>
 
 #ifdef __APPLE__
 #    include <crt_externs.h>
@@ -40,6 +39,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <cstdlib>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <mutex>
@@ -197,7 +197,7 @@ namespace Nui::Detail::Cef
 
         std::string loadedCefVersion()
         {
-            return fmt::format("{}.{}.{}", cef_version_info(0), cef_version_info(1), cef_version_info(2));
+            return std::format("{}.{}.{}", cef_version_info(0), cef_version_info(1), cef_version_info(2));
         }
 
 #ifndef __APPLE__
@@ -642,7 +642,7 @@ namespace Nui::Detail::Cef
                     continue;
                 if (impl_->phase != Phase::Idle)
                     throw std::logic_error(
-                        fmt::format(
+                        std::format(
                             "Nui: custom scheme '{}' was not registered before the CEF engine started, add it to "
                             "EngineOptions::customSchemes",
                             scheme));
@@ -703,7 +703,7 @@ namespace Nui::Detail::Cef
             if (cef_api_hash(CEF_API_VERSION, 0) == nullptr)
             {
                 throw std::runtime_error(
-                    fmt::format(
+                    std::format(
                         "Nui: libcef {} does not support CEF API version {} that Nui was built with",
                         loadedCefVersion(),
                         CEF_API_VERSION));
@@ -804,7 +804,7 @@ namespace Nui::Detail::Cef
                     throw std::runtime_error(
                         "Nui: another process uses the CEF cache directory " + slot->directory().string() +
                         " (its lock file was removed while it runs), this launch was handed to it");
-                throw std::runtime_error(fmt::format("Nui: CefInitialize failed with exit code {}", exitCode));
+                throw std::runtime_error(std::format("Nui: CefInitialize failed with exit code {}", exitCode));
             }
 
             for (auto const& scheme : customSchemes)
