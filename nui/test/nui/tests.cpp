@@ -7,6 +7,7 @@
 #include "test_range_views.hpp"
 #include "test_render.hpp"
 #include "test_switch.hpp"
+#include "test_auto_unregister.hpp"
 #include "test_fragments.hpp"
 #include "test_fragment_listener.hpp"
 #include "test_events.hpp"

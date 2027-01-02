@@ -135,27 +135,45 @@ namespace Nui
         struct AutoUnregister : public OnDestroy
         {
             AutoUnregister(RpcHub const* hub, std::string name)
-                : OnDestroy{[hub, name = std::move(name)]() {
+                : OnDestroy{[hub, name]() {
                     hub->unregisterFunction(name);
                 }}
+                , hub_{hub}
+                , name_{std::move(name)}
             {}
             ~AutoUnregister() = default;
 
             AutoUnregister(AutoUnregister const&) = delete;
             AutoUnregister(AutoUnregister&& other) noexcept
                 : OnDestroy{std::move(other)}
+                , hub_{std::exchange(other.hub_, nullptr)}
+                , name_{std::exchange(other.name_, {})}
             {}
             AutoUnregister& operator=(AutoUnregister const&) = delete;
+            /// Unregisters the function that is replaced, unless the new one was registered with the same name.
             AutoUnregister& operator=(AutoUnregister&& other) noexcept
             {
-                OnDestroy::operator=(std::move(other));
+                if (this != &other)
+                {
+                    if (hub_ == other.hub_ && name_ == other.name_)
+                        disarm();
+                    OnDestroy::operator=(std::move(other));
+                    hub_ = std::exchange(other.hub_, nullptr);
+                    name_ = std::exchange(other.name_, {});
+                }
                 return *this;
             }
 
             void reset()
             {
                 trigger();
+                hub_ = nullptr;
+                name_.clear();
             }
+
+          private:
+            RpcHub const* hub_;
+            std::string name_;
         };
 
         template <typename T>
