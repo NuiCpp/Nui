@@ -9,6 +9,7 @@
 #include "test_switch.hpp"
 #include "test_fragments.hpp"
 #include "test_fragment_listener.hpp"
+#include "test_async_file.hpp"
 #include "test_events.hpp"
 #include "test_event_contexts.hpp"
 #include "test_observed.hpp"
