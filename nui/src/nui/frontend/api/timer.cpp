@@ -1,5 +1,7 @@
 #include <nui/frontend/api/timer.hpp>
 
+#include <utility>
+
 using namespace std::string_literals;
 
 namespace Nui
@@ -26,8 +28,11 @@ namespace Nui
     //---------------------------------------------------------------------------------------------------------------------
     TimerHandle& TimerHandle::operator=(TimerHandle&& other) noexcept
     {
-        id_ = other.id_;
-        other.id_ = -1;
+        if (this != &other)
+        {
+            stop();
+            id_ = std::exchange(other.id_, -1);
+        }
         return *this;
     }
     //---------------------------------------------------------------------------------------------------------------------
