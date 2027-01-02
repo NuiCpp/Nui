@@ -21,26 +21,27 @@ namespace Nui
         {
             if (this != &other)
             {
-                trigger();
+                const OnDestroy old{std::move(*this)};
                 onDestroy_ = std::exchange(other.onDestroy_, nullptr);
             }
             return *this;
         }
         ~OnDestroy()
         {
-            if (onDestroy_)
-                onDestroy_();
+            trigger();
         }
         void trigger()
         {
-            if (onDestroy_)
-            {
-                onDestroy_();
-                onDestroy_ = nullptr;
-            }
+            // Taken out first, the function may use this object.
+            if (const auto function = std::exchange(onDestroy_, nullptr))
+                function();
         }
 
       protected:
+        bool isArmed() const
+        {
+            return static_cast<bool>(onDestroy_);
+        }
         void disarm()
         {
             onDestroy_ = nullptr;

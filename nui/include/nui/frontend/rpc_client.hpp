@@ -344,10 +344,13 @@ namespace Nui
             {
                 if (this != &other)
                 {
-                    if (name_ == other.name_)
+                    // Taken out first, the function that is replaced can own other.
+                    AutoUnregister next{std::move(other)};
+                    if (next.isArmed() && name_ == next.name_)
                         disarm();
-                    OnDestroy::operator=(std::move(other));
-                    name_ = std::exchange(other.name_, {});
+                    const AutoUnregister old{std::move(*this)};
+                    OnDestroy::operator=(std::move(next));
+                    name_ = std::move(next.name_);
                 }
                 return *this;
             }

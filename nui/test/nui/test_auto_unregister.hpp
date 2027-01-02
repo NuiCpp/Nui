@@ -9,6 +9,9 @@
 
 #include <nui/frontend/rpc_client.hpp>
 
+#include <memory>
+#include <utility>
+
 namespace Nui::Tests
 {
     using namespace Engine;
@@ -45,6 +48,29 @@ namespace Nui::Tests
         registration = RpcClient::AutoUnregister{};
 
         EXPECT_FALSE(isRegistered("first"));
+    }
+
+    TEST_F(TestAutoUnregister, ReplacedFunctionCanOwnTheAssignedOne)
+    {
+        auto next = std::make_unique<OnDestroy>([]() {});
+        auto& nextReference = *next;
+        OnDestroy onDestroy{[next = std::shared_ptr<OnDestroy>{std::move(next)}]() {}};
+
+        onDestroy = std::move(nextReference);
+    }
+
+    TEST_F(TestAutoUnregister, ReplacedFunctionIsCalledOnce)
+    {
+        int calls = 0;
+        OnDestroy onDestroy{[]() {}};
+        onDestroy = OnDestroy{[&calls, &onDestroy]() {
+            if (++calls < 5)
+                onDestroy.trigger();
+        }};
+
+        onDestroy = OnDestroy{[]() {}};
+
+        EXPECT_EQ(calls, 1);
     }
 
     TEST_F(TestAutoUnregister, FunctionThatReplacesOneWithTheSameNameStaysRegistered)
