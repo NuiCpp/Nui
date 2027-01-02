@@ -56,6 +56,44 @@ namespace Nui::Tests
         EXPECT_EQ(*copy, 1);
     }
 
+    TEST_F(TestObserved, RowCanBeAssignedFromAnotherRow)
+    {
+        Nui::val parent;
+        Observed<std::vector<std::string>> container{{"A", "B", "C"}};
+
+        rangeTextBodyRender(container, parent);
+
+        container[0] = container[2];
+        EXPECT_EQ(container.value(), (std::vector<std::string>{"C", "B", "C"}));
+
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(container, parent);
+    }
+
+    TEST_F(TestObserved, RowCanBeAssignedThroughIterators)
+    {
+        Nui::val parent;
+        Observed<std::vector<std::string>> container{{"A", "B", "C"}};
+
+        rangeTextBodyRender(container, parent);
+
+        *container.begin() = *(container.begin() + 2);
+        EXPECT_EQ(container.value(), (std::vector<std::string>{"C", "B", "C"}));
+
+        globalEventContext.executeActiveEventsImmediately();
+        textBodyParityTest(container, parent);
+    }
+
+    TEST_F(TestObserved, RowCanBeAssignedFromANamedReferenceWrapper)
+    {
+        Observed<std::vector<int>> observed{{1, 2, 3}};
+        const auto wrapper = observed[2];
+
+        observed[0] = wrapper;
+
+        EXPECT_EQ(observed.value(), (std::vector<int>{3, 2, 3}));
+    }
+
     TEST_F(TestObserved, CopiedReferenceWrapperMakesUpdates)
     {
         Nui::val parent;

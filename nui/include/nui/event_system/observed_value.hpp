@@ -415,8 +415,9 @@ namespace Nui
                 other.pos_ = 0;
                 other.ref_ = nullptr;
             }
-            ReferenceWrapper& operator=(ReferenceWrapper const&) = default;
-            ReferenceWrapper& operator=(ReferenceWrapper&& other) noexcept
+            /// A named wrapper refers to the other row afterwards, no row changes. Also in for (auto&& row : rows).
+            ReferenceWrapper& operator=(ReferenceWrapper const&) & = default;
+            ReferenceWrapper& operator=(ReferenceWrapper&& other) & noexcept
             {
                 if (this != &other)
                 {
@@ -428,6 +429,11 @@ namespace Nui
                     other.ref_ = nullptr;
                 }
                 return *this;
+            }
+            /// Copies the row: rows[0] = rows[1].
+            ReferenceWrapper& operator=(ReferenceWrapper const& other) &&
+            {
+                return *this = T(*other.ref_);
             }
             ~ReferenceWrapper() = default;
             // NOLINTNEXTLINE(hicpp-explicit-conversions)
