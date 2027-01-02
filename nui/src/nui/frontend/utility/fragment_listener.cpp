@@ -17,7 +17,7 @@ namespace Nui
         else
             fragment = "";
 
-        if (fragment.value().front() == '#')
+        if (fragment.value().starts_with('#'))
             fragment.erase(0, 1);
 
         Nui::val::global("window").call<void>(
