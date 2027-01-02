@@ -12,7 +12,6 @@ target_link_libraries(nui-frontend-mocked PUBLIC
     interval-tree
     Boost::boost
     nui-events
-    fmt::fmt
 )
 target_compile_definitions(nui-frontend-mocked PRIVATE __EMSCRIPTEN__)
 target_compile_features(nui-frontend-mocked PUBLIC cxx_std_20)
@@ -32,7 +31,6 @@ add_executable(nui-tests
 )
 target_link_libraries(nui-tests PRIVATE
     nui-frontend-mocked
-    fmt::fmt
     gtest
     gmock
 )
@@ -47,6 +45,20 @@ set_target_properties(nui-tests
     PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
 )
+
+# The parts of the backend's file dialogs that need no desktop.
+add_executable(nui-file-dialog-tests
+    file_dialog/default_path_tests.cpp
+    ../../src/nui/backend/filesystem/file_dialog_options.cpp
+    ../../src/nui/backend/filesystem/special_paths.cpp
+)
+target_include_directories(nui-file-dialog-tests PRIVATE
+    ../../include
+)
+target_compile_features(nui-file-dialog-tests PRIVATE cxx_std_20)
+target_link_libraries(nui-file-dialog-tests PRIVATE gtest gtest_main nlohmann_json::nlohmann_json)
+gtest_discover_tests(nui-file-dialog-tests)
+set_target_properties(nui-file-dialog-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 
 # If msys2, copy dynamic libraries to executable directory, visual studio does this automatically.
 # And there is no need on linux.

@@ -1,10 +1,10 @@
 #include "rpc_message.hpp"
 
-#include <nui/backend/rpc_hub.hpp>
-
 #include <fmt/format.h>
 
 #include <exception>
+#include <string>
+#include <string_view>
 
 namespace Nui::Detail
 {
@@ -15,8 +15,9 @@ namespace Nui::Detail
                 (() => {{
                     const name = "{}";
                     const id = "{}";
+                    // Random start, so that late answers for a previous document do not find a function of this one.
                     globalThis.nui_rpc = (globalThis.nui_rpc || {{
-                        frontend: {{}}, backend: {{}}, tempId: 0, initialized: false
+                        frontend: {{}}, backend: {{}}, tempId: Math.floor(Math.random() * 2 ** 31), initialized: false
                     }});
                     globalThis.nui_rpc.engine = globalThis.nui_rpc.engine || "native";
                     globalThis.nui_rpc.backend[name] = (...args) => {{
@@ -47,7 +48,34 @@ namespace Nui::Detail
     //---------------------------------------------------------------------------------------------------------------------
     std::string callFrontendScript(std::string const& name, std::string const& jsonArgument)
     {
-        return fmt::format(RpcHub::remoteCallScript, name, jsonArgument.empty() ? "undefined" : jsonArgument);
+        // Runs for every call of a frontend function, appending is faster than a format call here.
+        using namespace std::string_view_literals;
+        constexpr auto head = R"(
+            (function() {
+                if (globalThis.nui_rpc.frontend.hasOwnProperty(")"sv;
+        constexpr auto call = R"(")) {
+                    globalThis.nui_rpc.frontend[")"sv;
+        constexpr auto argument = R"("]()"sv;
+        constexpr auto missing = R"();
+                    return;
+                }
+
+                globalThis.nui_rpc.errors = globalThis.nui_rpc.errors || [];
+                globalThis.nui_rpc.errors.push("Function )"sv;
+        constexpr auto tail = R"( does not exist.");
+                if (globalThis.nui_rpc.errors.length > 100) {
+                    globalThis.nui_rpc.errors.shift();
+                }
+            })();
+        )"sv;
+        const auto json = jsonArgument.empty() ? "undefined"sv : std::string_view{jsonArgument};
+
+        std::string script;
+        script.reserve(
+            head.size() + call.size() + argument.size() + missing.size() + tail.size() + 3 * name.size() + json.size());
+        script.append(head).append(name).append(call).append(name).append(argument).append(json);
+        script.append(missing).append(name).append(tail);
+        return script;
     }
     //---------------------------------------------------------------------------------------------------------------------
     void dispatchRpcMessage(std::string_view message, RpcMessageHandlers const& handlers)

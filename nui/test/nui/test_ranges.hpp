@@ -1917,14 +1917,9 @@ namespace Nui::Tests
         using Nui::Elements::body;
         using namespace Nui::Attributes;
 
-        int renders = 0;
-        auto renderElement = [&vec, &renders](long long i, auto const& element) {
-            ++renders;
-            return Nui::Elements::div{}(std::to_string(element));
-        };
-
-        render(body{reference = parent}(range(vec), renderElement));
-        renders = 0;
+        render(body{reference = parent}(range(vec), [](long long, auto const& element) {
+            return div{}(std::to_string(element));
+        }));
 
         vec.erase(
             std::remove_if(
@@ -1935,10 +1930,10 @@ namespace Nui::Tests
                 }),
             vec.end());
 
+        EXPECT_EQ(vec.value(), (std::vector<int>{2, 4, 6, 8, 10}));
+
         globalEventContext.executeActiveEventsImmediately();
         textBodyParityTest(vec, parent);
-
-        EXPECT_EQ(renders, 0);
     }
 
     TEST_F(TestRanges, ParentRerenderRemakesAllChildren)

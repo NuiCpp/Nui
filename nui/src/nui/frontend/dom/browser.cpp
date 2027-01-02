@@ -105,6 +105,38 @@ EM_JS(void, nuiSetProperty, (JsNumber element, JsNumber name, JsNumber nameSize,
     Emval.toValue(element)[UTF8ToString(name, nameSize, true)] = Emval.toValue(value);
 });
 
+EM_JS(bool, nuiRememberProperty, (JsNumber element, JsNumber name, JsNumber nameSize), {
+    const target = Emval.toValue(element);
+    const key = UTF8ToString(name, nameSize, true);
+    if (!target.nuiRemembered)
+        target.nuiRemembered = new Map();
+    if (target.nuiRemembered.has(key))
+        return false;
+    target.nuiRemembered.set(key, { value: target[key], hadAttribute: target.hasAttribute(key) });
+    return true;
+});
+
+EM_JS(void, nuiRestoreProperty, (JsNumber element, JsNumber name, JsNumber nameSize), {
+    const target = Emval.toValue(element);
+    const key = UTF8ToString(name, nameSize, true);
+    const remembered = target.nuiRemembered.get(key);
+    // Only does something for properties that were added to the element, the ones every element has stay.
+    delete target[key];
+
+    const current = target[key];
+    if (!remembered.hadAttribute)
+        target.removeAttribute(key);
+    // Most properties follow their attribute and are done.
+    if (target[key] !== current)
+        return;
+
+    // The user can change value and checked, so they go back to defaultValue and defaultChecked like in a form reset.
+    const initial = "default" + key.charAt(0).toUpperCase() + key.slice(1);
+    const value = initial in target ? target[initial] : remembered.value;
+    if (current !== value)
+        target[key] = value;
+});
+
 EM_JS(void, nuiSetTextContent, (JsNumber element, JsNumber text, JsNumber textSize), {
     Emval.toValue(element).textContent = UTF8ToString(text, textSize, true);
 });
@@ -162,6 +194,16 @@ namespace Nui::Dom::Browser
     void setProperty(Nui::val const& element, std::string_view name, Nui::val const& value)
     {
         nuiSetProperty(toNumber(element), toNumber(name.data()), toNumber(name.size()), toNumber(value));
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    bool rememberProperty(Nui::val const& element, std::string_view name)
+    {
+        return nuiRememberProperty(toNumber(element), toNumber(name.data()), toNumber(name.size()));
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    void restoreProperty(Nui::val const& element, std::string_view name)
+    {
+        nuiRestoreProperty(toNumber(element), toNumber(name.data()), toNumber(name.size()));
     }
     //---------------------------------------------------------------------------------------------------------------------
     void setTextContent(Nui::val const& element, std::string_view text)

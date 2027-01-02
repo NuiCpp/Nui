@@ -72,10 +72,9 @@ namespace Nui::FileDialog
         //---------------------------------------------------------------------------------------------------------------------
         std::string getDefaultPath(std::optional<std::filesystem::path> const& path)
         {
-            std::string defaultPath = resolvePath("%userprofile%").string();
-            if (path)
-                defaultPath = path->string();
-            return defaultPath;
+            // portable-file-dialogs expects UTF-8 on every platform.
+            const auto defaultPath = (path ? *path : resolvePath("%userprofile%")).u8string();
+            return {defaultPath.begin(), defaultPath.end()};
         }
         //---------------------------------------------------------------------------------------------------------------------
         std::optional<std::vector<std::filesystem::path>> getResults(auto& dialog)

@@ -39,3 +39,4 @@ jobs:
         run: |
           ./tests/nui-tests.exe
           ./tests/nui-backend-tests.exe
+          ./tests/nui-file-dialog-tests.exe

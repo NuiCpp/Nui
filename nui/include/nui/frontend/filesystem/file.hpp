@@ -31,6 +31,11 @@ namespace Nui
 
       public:
         ~AsyncFile();
+        AsyncFile(AsyncFile const&) = delete;
+        AsyncFile(AsyncFile&& other) noexcept;
+        AsyncFile& operator=(AsyncFile const&) = delete;
+        /// Closes the file that is replaced.
+        AsyncFile& operator=(AsyncFile&& other) noexcept;
 
         void tellg(std::function<void(std::int64_t)> cb) const;
         void tellp(std::function<void(std::int64_t)> cb) const;

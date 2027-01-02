@@ -117,45 +117,51 @@ namespace Nui
         RpcHub(RpcHub&&) = delete;
         RpcHub& operator=(RpcHub&&) = delete;
 
-        constexpr static char const* remoteCallScript = R"(
-            (function() {{
-                if (globalThis.nui_rpc.frontend.hasOwnProperty("{0}")) {{
-                    globalThis.nui_rpc.frontend["{0}"]({1});
-                    return;
-                }}
-
-                globalThis.nui_rpc.errors = globalThis.nui_rpc.errors || [];
-                globalThis.nui_rpc.errors.push("Function {0} does not exist.");
-                if (globalThis.nui_rpc.errors.length > 100) {{
-                    globalThis.nui_rpc.errors.shift();
-                }}
-            }})();
-        )";
-
         struct AutoUnregister : public OnDestroy
         {
             AutoUnregister(RpcHub const* hub, std::string name)
-                : OnDestroy{[hub, name = std::move(name)]() {
+                : OnDestroy{[hub, name]() {
                     hub->unregisterFunction(name);
                 }}
+                , hub_{hub}
+                , name_{std::move(name)}
             {}
             ~AutoUnregister() = default;
 
             AutoUnregister(AutoUnregister const&) = delete;
             AutoUnregister(AutoUnregister&& other) noexcept
                 : OnDestroy{std::move(other)}
+                , hub_{std::exchange(other.hub_, nullptr)}
+                , name_{std::exchange(other.name_, {})}
             {}
             AutoUnregister& operator=(AutoUnregister const&) = delete;
+            /// Unregisters the function that is replaced, unless the new one was registered with the same name.
             AutoUnregister& operator=(AutoUnregister&& other) noexcept
             {
-                OnDestroy::operator=(std::move(other));
+                if (this != &other)
+                {
+                    // Taken out first, the function that is replaced can own other.
+                    AutoUnregister next{std::move(other)};
+                    if (next.isArmed() && hub_ == next.hub_ && name_ == next.name_)
+                        disarm();
+                    const AutoUnregister old{std::move(*this)};
+                    OnDestroy::operator=(std::move(next));
+                    hub_ = next.hub_;
+                    name_ = std::move(next.name_);
+                }
                 return *this;
             }
 
             void reset()
             {
                 trigger();
+                hub_ = nullptr;
+                name_.clear();
             }
+
+          private:
+            RpcHub const* hub_;
+            std::string name_;
         };
 
         template <typename T>

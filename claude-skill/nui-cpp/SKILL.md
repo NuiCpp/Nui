@@ -343,7 +343,7 @@ remover.disarm();        // never remove it: the listener stays registered
 ```cpp
 div{
     class_ = Nui::observe(label).generate([](std::string const& txt) {
-        return fmt::format("active {}", txt);
+        return std::format("active {}", txt);
     })
 }()
 ```
@@ -352,7 +352,7 @@ div{
 ```cpp
 div{
     style = Nui::observe(visible).generate([](bool v) {
-        return fmt::format("display: {};", v ? "flex" : "none");
+        return std::format("display: {};", v ? "flex" : "none");
     })
 }()
 ```
@@ -925,7 +925,7 @@ struct ColorReify {
 
     static type reify(Nui::StateTransformerBase const&, auto& state) {
         using Nui::Attributes::style;
-        auto const toStyle = [](std::string const& color) { return fmt::format("color: {};", color); };
+        auto const toStyle = [](std::string const& color) { return std::format("color: {};", color); };
 
         if constexpr (Nui::IsObserved<decltype(state)>)
             return style = Nui::observe(state).generate(toStyle);
@@ -1084,7 +1084,7 @@ A generic lambda (`[](auto event)`) receives a plain `Nui::val`.
   ```cpp
   div{
       style = Nui::observe(obs).generate([](auto const& v) {
-          return fmt::format("color: {};", v);
+          return std::format("color: {};", v);
       })
   }()
   ```

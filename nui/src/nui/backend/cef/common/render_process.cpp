@@ -18,8 +18,9 @@ namespace Nui::Detail::Cef
         // engines' eval based call: missing functions go to nui_rpc.errors, exceptions surface as uncaught errors.
         constexpr char const* bootstrapScript = R"(
             (() => {
+                // Random start, so that late answers for a previous document do not find a function of this one.
                 globalThis.nui_rpc = (globalThis.nui_rpc || {
-                    frontend: {}, backend: {}, tempId: 0, initialized: false
+                    frontend: {}, backend: {}, tempId: Math.floor(Math.random() * 2 ** 31), initialized: false
                 });
                 globalThis.nui_rpc.engine = "cef";
                 Object.defineProperty(globalThis, "__nui__", {

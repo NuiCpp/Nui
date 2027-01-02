@@ -478,6 +478,43 @@ namespace Nui::Tests
         EXPECT_EQ(Nui::val::global("document")["body"]["attributes"]["id"].as<std::string>(), "hi");
     }
 
+    TEST_F(TestAttributes, RowWithDeferredAttributesCanBeReplacedByOneWithFewerAttributes)
+    {
+        using Nui::Elements::body;
+        using Nui::Elements::div;
+        using Nui::Attributes::class_;
+        using Nui::Attributes::id;
+
+        Observed<std::vector<std::string>> rows{{"deferred", "deferred"}};
+        render(body{}(range(rows), [](long long, std::string const& row) -> Nui::ElementRenderer {
+            if (row == "deferred")
+                return div{id = row, !class_ = "x"}();
+            return div{id = row}();
+        }));
+
+        rows[1] = "plain"s;
+        globalEventContext.executeActiveEventsImmediately();
+
+        const auto replaced = Nui::val::global("document")["body"]["children"][1]["attributes"];
+        EXPECT_EQ(replaced["id"].as<std::string>(), "plain");
+        EXPECT_FALSE(replaced.hasOwnProperty("class"));
+    }
+
+    TEST_F(TestAttributes, AttributesAreSetOnceWhenTheReplacedElementHadDeferredOnes)
+    {
+        using Nui::Elements::body;
+        using Nui::Attributes::id;
+        using Nui::Attributes::reference;
+
+        int timesSet = 0;
+        render(body{!id = "hi"}());
+        render(body{reference = [&timesSet](std::weak_ptr<Dom::BasicElement>&&) {
+            ++timesSet;
+        }}());
+
+        EXPECT_EQ(timesSet, 1);
+    }
+
     TEST_F(TestAttributes, CanUseSharedPointerObserved)
     {
         using Nui::Elements::div;

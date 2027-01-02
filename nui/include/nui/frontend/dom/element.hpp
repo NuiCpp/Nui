@@ -448,6 +448,8 @@ namespace Nui::Dom
             element_ = std::move(replacement);
             // The replaced node may have belonged to a stabilized element, this one does not.
             destroy_ = Detail::destroyByRemove;
+            // setup only sets it when the new element has deferred attributes too.
+            deferredSetup_ = {};
             setup(element);
             if (deferredSetup_)
                 deferredSetup_(element);

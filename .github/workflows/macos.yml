@@ -53,3 +53,4 @@ jobs:
         run: |
           ./tests/nui-tests
           ./tests/nui-backend-tests
+          ./tests/nui-file-dialog-tests

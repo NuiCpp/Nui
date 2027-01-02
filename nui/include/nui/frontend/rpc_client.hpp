@@ -8,8 +8,6 @@
 #include <nui/frontend/utility/val_conversion.hpp>
 #include <nui/shared/on_destroy.hpp>
 
-#include <fmt/format.h>
-
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -239,7 +237,7 @@ namespace Nui
             }
             auto tempId = Nui::val::global("nui_rpc")["tempId"].as<uint32_t>() + 1;
             Nui::val::global("nui_rpc").set("tempId", tempId);
-            const auto tempIdString = fmt::format("temp_{}_{}", tempId, functionAddendum);
+            const auto tempIdString = "temp_" + std::to_string(tempId) + "_" + functionAddendum;
             Nui::val::global("nui_rpc")["frontend"].set(
                 tempIdString,
                 Nui::bind(
@@ -328,27 +326,43 @@ namespace Nui
                 : OnDestroy{[]() {}}
             {}
             explicit AutoUnregister(std::string name)
-                : OnDestroy{[name = std::move(name)]() {
+                : OnDestroy{[name]() {
                     unregisterFunction(name);
                 }}
+                , name_{std::move(name)}
             {}
             ~AutoUnregister() = default;
 
             AutoUnregister(AutoUnregister const&) = delete;
             AutoUnregister(AutoUnregister&& other) noexcept
                 : OnDestroy{std::move(other)}
+                , name_{std::exchange(other.name_, {})}
             {}
             AutoUnregister& operator=(AutoUnregister const&) = delete;
+            /// Unregisters the function that is replaced, unless the new one was registered with the same name.
             AutoUnregister& operator=(AutoUnregister&& other) noexcept
             {
-                OnDestroy::operator=(std::move(other));
+                if (this != &other)
+                {
+                    // Taken out first, the function that is replaced can own other.
+                    AutoUnregister next{std::move(other)};
+                    if (next.isArmed() && name_ == next.name_)
+                        disarm();
+                    const AutoUnregister old{std::move(*this)};
+                    OnDestroy::operator=(std::move(next));
+                    name_ = std::move(next.name_);
+                }
                 return *this;
             }
 
             void reset()
             {
                 trigger();
+                name_.clear();
             }
+
+          private:
+            std::string name_{};
         };
 
         template <typename FunctionT>
