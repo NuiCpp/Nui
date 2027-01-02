@@ -4,6 +4,7 @@
 #include <nui/frontend/utility/val_conversion.hpp>
 
 #include <cstdint>
+#include <utility>
 
 namespace Nui
 {
@@ -18,6 +19,20 @@ namespace Nui
         {
             RpcClient::getRemoteCallable("Nui::closeFile")(fileId_);
         }
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    AsyncFile::AsyncFile(AsyncFile&& other) noexcept
+        : fileId_{std::exchange(other.fileId_, -1)}
+    {}
+    //---------------------------------------------------------------------------------------------------------------------
+    AsyncFile& AsyncFile::operator=(AsyncFile&& other) noexcept
+    {
+        if (this != &other)
+        {
+            const AsyncFile old{std::move(*this)};
+            fileId_ = std::exchange(other.fileId_, -1);
+        }
+        return *this;
     }
     //---------------------------------------------------------------------------------------------------------------------
     void AsyncFile::tellg(std::function<void(std::int64_t)> cb) const
