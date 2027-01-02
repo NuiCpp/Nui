@@ -154,6 +154,18 @@ namespace Nui::Tests::Engine
             return std::any_cast<T>(value_);
         }
 
+        /**
+         * @brief Reads a number as any arithmetic type, like emscripten does.
+         */
+        template <typename T>
+        T number() const
+        {
+            if (type_ == Type::Number)
+                return isInteger_ ? static_cast<T>(std::any_cast<long long>(value_))
+                                  : static_cast<T>(std::any_cast<long double>(value_));
+            return std::any_cast<T>(value_);
+        }
+
         Value const& operator[](std::string_view key) const;
         Value const& operator[](std::size_t index) const;
         Value& operator[](std::string_view key);

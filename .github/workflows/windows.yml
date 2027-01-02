@@ -36,4 +36,6 @@ jobs:
 
       - name: Test
         working-directory: ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}}
-        run: ./tests/nui-tests.exe
+        run: |
+          ./tests/nui-tests.exe
+          ./tests/nui-backend-tests.exe

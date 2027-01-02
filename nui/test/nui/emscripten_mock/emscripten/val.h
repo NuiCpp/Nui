@@ -89,6 +89,8 @@ namespace emscripten
         {
             if constexpr (std::is_same_v<T, val>)
                 return *this;
+            else if constexpr (std::is_arithmetic_v<T>)
+                return Nui::Tests::Engine::allValues[*referenced_value_].template number<T>();
             else
                 return Nui::Tests::Engine::allValues[*referenced_value_].template as<T const&>();
         }
@@ -237,6 +239,13 @@ namespace emscripten
                     }
                     else
                         throw std::runtime_error{"val::call of "s + name + ": function has no member " + name};
+                }
+                else if (value.type() == Nui::Tests::Engine::Value::Type::Array && std::string{name} == "push")
+                {
+                    auto& array = value.template as<Nui::Tests::Engine::Array&>();
+                    (array.push_back(val{args}.referenced_value_), ...);
+                    if constexpr (!std::is_same_v<Ret, void>)
+                        return val{array.size()}.template as<Ret>();
                 }
                 else
                     throw std::runtime_error{
