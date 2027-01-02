@@ -117,21 +117,6 @@ namespace Nui
         RpcHub(RpcHub&&) = delete;
         RpcHub& operator=(RpcHub&&) = delete;
 
-        constexpr static char const* remoteCallScript = R"(
-            (function() {{
-                if (globalThis.nui_rpc.frontend.hasOwnProperty("{0}")) {{
-                    globalThis.nui_rpc.frontend["{0}"]({1});
-                    return;
-                }}
-
-                globalThis.nui_rpc.errors = globalThis.nui_rpc.errors || [];
-                globalThis.nui_rpc.errors.push("Function {0} does not exist.");
-                if (globalThis.nui_rpc.errors.length > 100) {{
-                    globalThis.nui_rpc.errors.shift();
-                }}
-            }})();
-        )";
-
         struct AutoUnregister : public OnDestroy
         {
             AutoUnregister(RpcHub const* hub, std::string name)
