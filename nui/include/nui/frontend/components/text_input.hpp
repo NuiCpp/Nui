@@ -29,11 +29,14 @@ namespace Nui::Components
             using attr::type;
             using attr::value;
             using attr::onInput;
+            using namespace attr::Literals;
 
             return input{
                 std::move(attributes)...,
                 type = "text",
+                // Once the user typed, only the property changes what is shown. A form reset shows the attribute.
                 value = model,
+                "value"_prop = model,
                 onInput =
                     [&model](auto const& event) {
                         model = event["target"]["value"].template as<std::string>();
