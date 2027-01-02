@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nui/frontend/attributes/impl/attribute.hpp>
+#include <nui/frontend/dom/childless_element.hpp>
 #include <nui/frontend/dom/reference.hpp>
 
 namespace Nui::Attributes

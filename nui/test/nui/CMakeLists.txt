@@ -21,6 +21,7 @@ set_target_properties(nui-frontend-mocked PROPERTIES CXX_EXTENSIONS ON)
 
 add_executable(nui-tests
     tests.cpp
+    test_reference_header.cpp
     engine/value.cpp
     engine/global_object.cpp
     engine/warn.cpp
