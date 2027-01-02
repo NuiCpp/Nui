@@ -38,4 +38,5 @@ jobs:
         working-directory: ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}}
         run: |
           ./tests/nui-tests.exe
+          ./tests/nui-backend-tests.exe
           ./tests/nui-file-dialog-tests.exe

@@ -25,6 +25,7 @@
 #include "test_delocalized.hpp"
 #include "test_synchronized.hpp"
 #include "test_base64.hpp"
+#include "test_val_conversion.hpp"
 #include "test_timer.hpp"
 
 #include <gtest/gtest.h>
