@@ -1,12 +1,3 @@
-if (APPLE)
-elseif (UNIX)
-    find_package(PkgConfig REQUIRED)
-    pkg_search_module(
-        webkit REQUIRED webkitgtk-6.0 webkit2gtk-4.1 webkit2gtk-4.0 webkit2gtk
-        IMPORTED_TARGET
-    )
-endif()
-
 option(NUI_FETCH_WEBVIEW "Fetch webview" ON)
 set(NUI_WEBVIEW_REPOSITORY "https://github.com/5cript/webview.git" CACHE STRING "Webview repository")
 set(NUI_WEBVIEW_TAG "3700c80bab888b31a8bd6171ad688d273516c290" CACHE STRING "Webview tag")
@@ -21,6 +12,8 @@ if (NUI_FETCH_WEBVIEW)
     FetchContent_MakeAvailable(webview_raw)
 endif()
 
+# webview::core brings WebKitGTK and the GTK that belongs to it. Do not search for WebKitGTK here as well: with several
+# versions installed the two searches can differ, and GTK 3 and GTK 4 must not be loaded into one process.
 add_library(webview-iface INTERFACE)
 target_link_libraries(webview-iface INTERFACE webview::core)
 
@@ -28,13 +21,6 @@ target_include_directories(webview-iface INTERFACE "${CMAKE_BINARY_DIR}/include"
 
 set_target_properties(webview-iface PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES $<TARGET_PROPERTY:webview-iface,INTERFACE_INCLUDE_DIRECTORIES>)
 
-target_link_libraries(
-    webview-iface
-    INTERFACE
-        $<$<PLATFORM_ID:Linux>:
-            PkgConfig::webkit
-        >
-)
 target_link_libraries(
     webview-iface
     INTERFACE
