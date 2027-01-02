@@ -529,7 +529,11 @@ namespace emscripten
         }
         void operator++()
         {
-            cur_value_ = v_[static_cast<int>(index_)];
+            const auto size = v_.withValueDo([](auto const& value) {
+                return value.template as<Nui::Tests::Engine::Array const&>().size();
+            });
+            cur_value_ = index_ < size ? v_[static_cast<int>(index_)]
+                                       : val{std::shared_ptr<Nui::Tests::Engine::ReferenceType>{}};
             ++index_;
         }
         bool operator!=(std::nullptr_t) const

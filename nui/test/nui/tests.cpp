@@ -15,6 +15,7 @@
 #include "test_observed.hpp"
 #include "test_observed_map.hpp"
 #include "test_elements.hpp"
+#include "test_resize_observer.hpp"
 #include "test_selectables_registry.hpp"
 #include "components/test_table.hpp"
 #include "components/test_dialog.hpp"

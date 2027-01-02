@@ -4,20 +4,25 @@
 
 #include <nui/frontend/api/console.hpp>
 
+#include <utility>
+
 namespace Nui::WebApi
 {
     ResizeObserver::ResizeObserver(
         std::function<void(std::vector<ResizeObserverEntry> const&, ResizeObserver const&)> callback)
+        : ResizeObserver{std::make_unique<Callback>(std::move(callback), this)}
+    {}
+    ResizeObserver::ResizeObserver(std::unique_ptr<Callback> callback)
         : ValWrapper{Nui::val::global("ResizeObserver")
                          .new_(
                              Nui::bind(
-                                 [this](Nui::val entriesVal, Nui::val) {
+                                 [callback = callback.get()](Nui::val entriesVal, Nui::val) {
                                      std::vector<ResizeObserverEntry> entries;
                                      for (auto const& entryVal : entriesVal)
                                      {
                                          entries.emplace_back(entryVal);
                                      }
-                                     callback_(entries, *this);
+                                     callback->function(entries, *callback->observer);
                                  },
                                  std::placeholders::_1,
                                  std::placeholders::_2))}
@@ -27,11 +32,27 @@ namespace Nui::WebApi
         : ValWrapper(std::move(event))
         , callback_{}
     {}
+    ResizeObserver::ResizeObserver(ResizeObserver&& other) noexcept
+        : ValWrapper{std::exchange(other.val_, Nui::val::undefined())}
+        , callback_{std::move(other.callback_)}
+    {
+        if (callback_)
+            callback_->observer = this;
+    }
+    ResizeObserver& ResizeObserver::operator=(ResizeObserver&& other) noexcept
+    {
+        if (this != &other)
+        {
+            const ResizeObserver old{std::move(*this)};
+            val_ = std::exchange(other.val_, Nui::val::undefined());
+            callback_ = std::move(other.callback_);
+            if (callback_)
+                callback_->observer = this;
+        }
+        return *this;
+    }
     ResizeObserver::~ResizeObserver()
     {
-        if (moveDetector_.wasMoved())
-            return;
-
         if (!val_.isNull() && !val_.isUndefined())
             disconnect();
     }
