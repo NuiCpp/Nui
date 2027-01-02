@@ -18,6 +18,9 @@ namespace Nui::Dom::Browser
     void appendChild(Nui::val const& parent, Nui::val const& child);
     /// Keeps focus and scroll positions where the browser has moveBefore. Without a next node it becomes the last one.
     void moveBefore(Nui::val const& parent, Nui::val const& child, Nui::val const& next);
+    /// Shows the node where the placeholder is and removes that. A node that is already there is not taken out of the
+    /// page, that would take its focus and scroll positions.
+    void replacePlaceholder(Nui::val const& placeholder, Nui::val const& node);
     void setAttribute(Nui::val const& element, std::string_view name, std::string_view value);
     void removeAttribute(Nui::val const& element, std::string_view name);
     void setProperty(Nui::val const& element, std::string_view name, Nui::val const& value);

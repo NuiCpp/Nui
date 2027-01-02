@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <concepts>
+#include <iterator>
 #include <string>
 #include <vector>
 #include <memory>
@@ -40,6 +41,11 @@ namespace Nui::Dom
         }
         inline void doNotDestroy(Nui::val&)
         {}
+        /// For elements that show the node of a stabilized element.
+        inline void removeStabilized(Nui::val& val)
+        {
+            val.call<void>("remove");
+        }
     }
 
     class Element : public ChildlessElement
@@ -135,15 +141,28 @@ namespace Nui::Dom
                 elem->deferredSetup_(element);
             return children_.emplace_back(std::move(elem));
         }
+        /// Shows the node of the stabilized element in the place of this one. It leaves the page with this element.
         auto slotFor(value_type const& value)
         {
             clearChildren();
             clearEvents();
 
-            element_.call<Nui::val>("replaceWith", value->val());
+            Browser::replacePlaceholder(element_, value->val());
             element_ = value->val();
-            destroy_ = Detail::doNotDestroy;
+            destroy_ = Detail::removeStabilized;
             return shared_from_base<Element>();
+        }
+        bool isSlotFor(Element const& value) const
+        {
+            return destroy_ == Detail::removeStabilized && element_.strictlyEquals(value.element_);
+        }
+        /// For when the stabilized element is shown elsewhere or destroyed. A comment keeps the place of this one.
+        void leaveSlot()
+        {
+            auto comment = Browser::document().call<Nui::val>("createComment", Nui::val{std::string{}});
+            element_.call<void>("before", comment);
+            element_ = std::move(comment);
+            destroy_ = Detail::destroyByRemove;
         }
         void replaceElement(std::invocable<Element&, Renderer const&> auto&& fn)
         {
@@ -313,15 +332,24 @@ namespace Nui::Dom
                 to + 1 < children_.size() ? children_[to + 1]->element_ : Nui::val::null());
         }
 
-        void clearChildren()
+        /// @return The places of stabilized elements. Those are in the page until the result is destroyed, a renderer
+        /// that holds it until the new children are rendered can show them again without taking them out.
+        collection_type clearChildren()
         {
-            if (hasOnlyNodesOfChildren())
+            const auto isStabilized = [](auto const& child) {
+                return child->destroy_ == Detail::removeStabilized;
+            };
+            // Almost always. Collecting nothing below can be measured when many small parts are rendered again.
+            if (std::none_of(children_.begin(), children_.end(), isStabilized))
             {
-                element_.call<void>("replaceChildren");
-                dropChildren();
+                destroyChildren();
+                return {};
             }
-            else
-                children_.clear();
+            collection_type stabilized;
+            std::copy_if(children_.begin(), children_.end(), std::back_inserter(stabilized), isStabilized);
+            std::erase_if(children_, isStabilized);
+            destroyChildren();
+            return stabilized;
         }
 
         /// @brief Sets the event that renders the children, it is removed together with this element.
@@ -363,26 +391,34 @@ namespace Nui::Dom
         }
 
       private:
-        /// The nodes of stabilized elements have to stay when the children are cleared.
+        void destroyChildren()
+        {
+            if (hasOnlyNodesOfChildren())
+            {
+                element_.call<void>("replaceChildren");
+                dropChildren();
+            }
+            else
+                children_.clear();
+        }
+
         bool hasOnlyNodesOfChildren() const
         {
             // Asking for the number of nodes takes longer than removing a few of them.
             constexpr std::size_t fewChildren = 4;
             return !isFragment_ && children_.size() > fewChildren &&
-                std::none_of(
-                       children_.begin(),
-                       children_.end(),
-                       [](auto const& child) {
-                           return child->destroy_ == Detail::doNotDestroy;
-                       }) &&
                 element_["childNodes"]["length"].as<std::size_t>() == children_.size();
         }
 
-        /// Destroys the children, but leaves their nodes in the node of this element.
+        /// Destroys the children, but leaves their nodes in the node of this element. Nodes of stabilized elements are
+        /// used again, they would keep the node of this element alive.
         void dropChildren()
         {
             for (auto const& child : children_)
-                child->destroy_ = Detail::doNotDestroy;
+            {
+                if (child->destroy_ != Detail::removeStabilized)
+                    child->destroy_ = Detail::doNotDestroy;
+            }
             children_.clear();
         }
 

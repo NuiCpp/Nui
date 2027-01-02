@@ -79,6 +79,20 @@ EM_JS(void, nuiMoveBefore, (JsNumber parent, JsNumber child, JsNumber next), {
     node[node.moveBefore ? 'moveBefore' : 'insertBefore'](Emval.toValue(child), Emval.toValue(next));
 });
 
+EM_JS(void, nuiReplacePlaceholder, (JsNumber placeholderHandle, JsNumber nodeHandle), {
+    const placeholder = Emval.toValue(placeholderHandle);
+    const node = Emval.toValue(nodeHandle);
+    const parent = placeholder.parentNode;
+    if (!parent)
+        return;
+    if (placeholder.previousSibling !== node) {
+        // moveBefore throws when the node is not in the same document.
+        const canMove = parent.moveBefore && placeholder.getRootNode() === node.getRootNode();
+        parent[canMove ? 'moveBefore' : 'insertBefore'](node, placeholder);
+    }
+    placeholder.remove();
+});
+
 EM_JS(void, nuiSetAttribute, (JsNumber element, JsNumber name, JsNumber nameSize, JsNumber value, JsNumber valueSize), {
     Emval.toValue(element).setAttribute(UTF8ToString(name, nameSize, true), UTF8ToString(value, valueSize, true));
 });
@@ -123,6 +137,11 @@ namespace Nui::Dom::Browser
     void moveBefore(Nui::val const& parent, Nui::val const& child, Nui::val const& next)
     {
         nuiMoveBefore(toNumber(parent), toNumber(child), toNumber(next));
+    }
+    //---------------------------------------------------------------------------------------------------------------------
+    void replacePlaceholder(Nui::val const& placeholder, Nui::val const& node)
+    {
+        nuiReplacePlaceholder(toNumber(placeholder), toNumber(node));
     }
     //---------------------------------------------------------------------------------------------------------------------
     void setAttribute(Nui::val const& element, std::string_view name, std::string_view value)

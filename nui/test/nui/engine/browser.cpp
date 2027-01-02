@@ -1,5 +1,9 @@
 #include <nui/frontend/dom/browser.hpp>
 
+#include "array.hpp"
+
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -31,6 +35,21 @@ namespace Nui::Dom::Browser
     void moveBefore(Nui::val const& parent, Nui::val const& child, Nui::val const& next)
     {
         parent.call<Nui::val>("insertBefore", child, next);
+    }
+
+    void replacePlaceholder(Nui::val const& placeholder, Nui::val const& node)
+    {
+        if (placeholder.hasOwnProperty("parentNode"))
+        {
+            auto const& nodes = placeholder["parentNode"]["childNodes"].as<Nui::Tests::Engine::Array const&>();
+            const auto it = std::find(nodes.begin(), nodes.end(), placeholder.handle());
+            if (it != nodes.begin() && it != nodes.end() && *std::prev(it) == node.handle())
+            {
+                placeholder.call<void>("remove");
+                return;
+            }
+        }
+        placeholder.call<Nui::val>("replaceWith", node);
     }
 
     void setAttribute(Nui::val const& element, std::string_view name, std::string_view value)

@@ -14,6 +14,9 @@
 #include <nui/frontend/dom/reference.hpp>
 #include <nui/frontend/utility/stabilize.hpp>
 
+#include <cctype>
+#include <list>
+#include <map>
 #include <vector>
 #include <string>
 
@@ -31,6 +34,20 @@ namespace Nui::Tests
                          ++removals;
                          return remove();
                      }});
+        }
+
+        /// The ids of the elements in the given one, in their order.
+        static std::vector<std::string> shownIds(Nui::val parent = Nui::val::global("document")["body"])
+        {
+            std::vector<std::string> ids;
+            auto children = parent["children"];
+            for (long long i = 0, end = children["length"].as<long long>(); i != end; ++i)
+            {
+                // Comments are children in the mocked DOM too.
+                if (children[i].hasOwnProperty("attributes"))
+                    ids.push_back(children[i]["attributes"]["id"].as<std::string>());
+            }
+            return ids;
         }
     };
 
@@ -520,8 +537,7 @@ namespace Nui::Tests
         globalEventContext.executeActiveEventsImmediately();
 
         stable.reset();
-        // Is not deleted immediately!
-        ASSERT_EQ(Nui::val::global("document")["body"]["children"]["length"].as<long long>(), 1);
+        ASSERT_EQ(Nui::val::global("document")["body"]["children"]["length"].as<long long>(), 0);
 
         toggle = true;
         globalEventContext.executeActiveEventsImmediately();
@@ -1279,6 +1295,379 @@ namespace Nui::Tests
         EXPECT_EQ(children[1]["attributes"]["id"].as<std::string>(), "after");
         // Not rendered again.
         EXPECT_EQ(around.size(), 2);
+    }
+
+    TEST_F(TestRender, StableElementLeavesThePageWhileSomethingElseIsRendered)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::span;
+        using namespace Nui::Attributes;
+
+        Observed<int> shown{0};
+        StableElement stable;
+        int rendered = 0;
+
+        render(div{}(observe(shown), [&](int what) -> Nui::ElementRenderer {
+            if (what == 0)
+                return stabilize(stable, [&rendered](Dom::Element& parent, Renderer const& gen) {
+                    ++rendered;
+                    return div{id = "stable"}()(parent, gen);
+                });
+            if (what == 1)
+                return span{id = "other"}();
+            return nil();
+        }));
+        const auto show = [&shown](int what) {
+            shown = what;
+            globalEventContext.executeActiveEventsImmediately();
+        };
+        ASSERT_EQ(shownIds(), (std::vector<std::string>{"stable"}));
+        // What a library would do with its element.
+        Nui::val::global("document")["body"]["children"][0].set("usedByLibrary", true);
+
+        for (int i = 0; i != 3; ++i)
+        {
+            show(1);
+            EXPECT_EQ(shownIds(), (std::vector<std::string>{"other"}));
+            show(2);
+            EXPECT_EQ(shownIds(), (std::vector<std::string>{}));
+            show(0);
+            ASSERT_EQ(shownIds(), (std::vector<std::string>{"stable"}));
+            EXPECT_TRUE(Nui::val::global("document")["body"]["children"][0].hasOwnProperty("usedByLibrary"));
+        }
+        EXPECT_EQ(rendered, 1);
+    }
+
+    TEST_F(TestRender, StableElementIsStillShownWhenItsParentIsRenderedAgain)
+    {
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Observed<int> tick{0};
+        StableElement stable;
+        int rendered = 0;
+
+        render(div{}(observe(tick), [&]() -> Nui::ElementRenderer {
+            return div{id = "parent"}(stabilize(stable, [&rendered](Dom::Element& parent, Renderer const& gen) {
+                ++rendered;
+                return div{id = "stable"}()(parent, gen);
+            }));
+        }));
+
+        for (int i = 0; i != 3; ++i)
+        {
+            ASSERT_EQ(shownIds(), (std::vector<std::string>{"parent"}));
+            EXPECT_EQ(
+                shownIds(Nui::val::global("document")["body"]["children"][0]), (std::vector<std::string>{"stable"}));
+            tick.modify();
+            globalEventContext.executeActiveEventsImmediately();
+        }
+        EXPECT_EQ(rendered, 1);
+    }
+
+    TEST_F(TestRender, StableElementIsNotTakenOutWhenItIsRenderedAgainInTheSamePlace)
+    {
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        int removals = 0;
+        Observed<int> tick{0};
+        // With many children all nodes are removed at once.
+        Observed<std::vector<int>> rows{std::vector<int>{1, 2, 3, 4, 5, 6, 7}};
+        StableElement stable;
+        StableElement stableRow;
+        Nui::val node;
+        Nui::val rowNode;
+
+        render(
+            div{}(
+                div{}(
+                    observe(tick),
+                    [&]() -> Nui::ElementRenderer {
+                        return stabilize(stable, div{id = "stable", reference = node}());
+                    }),
+                div{}(range(rows), [&](long long i, int) -> Nui::ElementRenderer {
+                    if (i == 0)
+                        return stabilize(stableRow, div{id = "row", reference = rowNode}());
+                    return Nui::Elements::span{}();
+                })));
+        const auto body = Nui::val::global("document")["body"];
+        countRemovals(node, removals);
+        countRemovals(rowNode, removals);
+        for (auto const& parent : {body["children"][0], body["children"][1]})
+        {
+            parent.set(
+                "removeChild", Function{[&removals, removeChild = parent["removeChild"]](Nui::val child) mutable {
+                    // Placeholders come and go.
+                    if (child.hasOwnProperty("attributes"))
+                        ++removals;
+                    return removeChild(child);
+                }});
+            parent.set(
+                "replaceChildren",
+                Function{[&removals, replaceChildren = parent["replaceChildren"]]() mutable -> Nui::val {
+                    ++removals;
+                    return replaceChildren();
+                }});
+        }
+
+        tick.modify();
+        globalEventContext.executeActiveEventsImmediately();
+        rows[0] = 2;
+        globalEventContext.executeActiveEventsImmediately();
+        rows.modify();
+        globalEventContext.executeActiveEventsImmediately();
+
+        // Would take away its focus and scroll position.
+        EXPECT_EQ(removals, 0);
+        EXPECT_EQ(body["children"][0]["childNodes"]["length"].as<long long>(), 1);
+        EXPECT_EQ(body["children"][1]["childNodes"]["length"].as<long long>(), 7);
+        EXPECT_EQ(shownIds(body["children"][0]), (std::vector<std::string>{"stable"}));
+        EXPECT_EQ(shownIds(body["children"][1]), (std::vector<std::string>{"row"}));
+
+        // The page has to go before the stable elements.
+        render(div{}());
+    }
+
+    TEST_F(TestRender, StableRowsFollowTheList)
+    {
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        std::map<std::string, StableElement> stables;
+        std::map<std::string, int> rendered;
+        Observed<std::vector<std::string>> rows{std::vector<std::string>{"a", "B", "c", "D", "e", "f", "g"}};
+
+        render(
+            div{}(
+                range(rows).before(div{id = "first"}()),
+                [&](long long, std::string const& row) -> Nui::ElementRenderer {
+                    if (std::isupper(static_cast<unsigned char>(row[0])))
+                        return stabilize(stables[row], [&rendered, row](Dom::Element& parent, Renderer const& gen) {
+                            ++rendered[row];
+                            return div{id = row}()(parent, gen);
+                        });
+                    return div{id = row}();
+                }));
+        const auto expectRows = [&rows]() {
+            globalEventContext.executeActiveEventsImmediately();
+            std::vector<std::string> expected{"first"};
+            expected.insert(expected.end(), rows.value().begin(), rows.value().end());
+            EXPECT_EQ(shownIds(), expected);
+        };
+        expectRows();
+
+        rows.modify();
+        expectRows();
+        // Two stable elements trade places.
+        rows[1] = "D";
+        rows[3] = "B";
+        expectRows();
+        rows.swap(1, 3);
+        expectRows();
+        rows.move(3, 0);
+        expectRows();
+        rows.move(0, 3);
+        expectRows();
+        rows.swap(1, 3);
+        expectRows();
+        rows[1] = "x";
+        expectRows();
+        rows[0] = "D";
+        expectRows();
+        rows.erase(rows.begin() + 3);
+        expectRows();
+        rows.insert(rows.begin() + 2, "B");
+        expectRows();
+        // The element of the last row is made anew while the old one is still shown there.
+        rows = std::vector<std::string>{"D", "b", "c", "B"};
+        expectRows();
+        stables["B"].reset();
+        rows[0] = "B";
+        rows[3] = "D";
+        expectRows();
+        rows.push_back("h");
+        rows.erase(rows.begin());
+        expectRows();
+        rows = std::vector<std::string>{"D", "y", "B"};
+        expectRows();
+        rows.clear();
+        expectRows();
+        rows = std::vector<std::string>{"z", "B", "D"};
+        expectRows();
+        // Once more after the reset.
+        EXPECT_EQ(rendered["B"], 2);
+        EXPECT_EQ(rendered["D"], 1);
+    }
+
+    TEST_F(TestRender, StableElementIsStillShownWhenTheOneAroundItIsReset)
+    {
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Observed<int> tick{0};
+        StableElement outer;
+        StableElement inner;
+        int rendered = 0;
+
+        render(div{}(observe(tick), [&]() -> Nui::ElementRenderer {
+            return stabilize(outer, stabilize(inner, [&rendered](Dom::Element& parent, Renderer const& gen) {
+                                 ++rendered;
+                                 return div{id = "inner"}()(parent, gen);
+                             }));
+        }));
+
+        outer.reset();
+        tick.modify();
+        globalEventContext.executeActiveEventsImmediately();
+
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"inner"}));
+        EXPECT_EQ(rendered, 1);
+    }
+
+    TEST_F(TestRender, CopiesOfAStableElementShowTheSameElement)
+    {
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        struct Tab
+        {
+            std::string name;
+            StableElement stable{};
+        };
+        Observed<std::vector<Tab>> tabs{std::vector<Tab>{{"a"}, {"b"}}};
+        int rendered = 0;
+
+        render(div{}(range(tabs), [&rendered](long long, auto& tab) -> Nui::ElementRenderer {
+            return stabilize(tab.stable, [&rendered, name = tab.name](Dom::Element& parent, Renderer const& gen) {
+                ++rendered;
+                return div{id = name}()(parent, gen);
+            });
+        }));
+        ASSERT_EQ(shownIds(), (std::vector<std::string>{"a", "b"}));
+
+        // The list is changed in a copy, while the page is rendered again.
+        auto changed = tabs.value();
+        tabs.modify();
+        globalEventContext.executeActiveEventsImmediately();
+        changed.push_back({"c"});
+        tabs = std::move(changed);
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"a", "b", "c"}));
+        EXPECT_EQ(rendered, 3);
+
+        // Rows that are copied to add another one.
+        auto second = tabs.value()[0];
+        second.name = "second";
+        second.stable.reset();
+        auto third = tabs.value()[0];
+        third.name = "third";
+        third.stable.destroy();
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"a", "b", "c"}));
+        tabs.push_back(std::move(second));
+        tabs.push_back(std::move(third));
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"a", "b", "c", "second", "third"}));
+        EXPECT_EQ(rendered, 5);
+
+        render(div{}());
+    }
+
+    TEST_F(TestRender, StableElementsInsideOfRowsFollowTheList)
+    {
+        using Nui::Elements::div;
+        using Nui::Elements::fragment;
+        using namespace Nui::Attributes;
+
+        std::map<int, StableElement> stables;
+        StableElement inFragment;
+        Observed<std::list<int>> rows{std::list<int>{1, 2, 3, 4, 5, 6, 7}};
+        int rendered = 0;
+        const auto stable = [&rendered](StableElement& handle, std::string name) {
+            return stabilize(handle, [&rendered, name = std::move(name)](Dom::Element& parent, Renderer const& gen) {
+                ++rendered;
+                return div{id = name}()(parent, gen);
+            });
+        };
+
+        render(
+            div{}(
+                div{}(
+                    range(rows),
+                    [&](long long, int row) -> Nui::ElementRenderer {
+                        return div{id = "row"}(
+                            div{id = "before"}(), stable(stables[row], std::to_string(row)), div{id = "after"}());
+                    }),
+                div{}(
+                    div{id = "first"}(),
+                    fragment(
+                        observe(rows),
+                        [&]() -> Nui::ElementRenderer {
+                            return stable(inFragment, "fragment");
+                        }),
+                    div{id = "last"}())));
+        const auto body = Nui::val::global("document")["body"];
+        const auto expectRows = [&]() {
+            globalEventContext.executeActiveEventsImmediately();
+            auto children = body["children"][0]["children"];
+            ASSERT_EQ(children["length"].as<long long>(), static_cast<long long>(rows.value().size()));
+            long long i = 0;
+            for (int row : rows.value())
+            {
+                EXPECT_EQ(shownIds(children[i]), (std::vector<std::string>{"before", std::to_string(row), "after"}));
+                ++i;
+            }
+            EXPECT_EQ(shownIds(body["children"][1]), (std::vector<std::string>{"first", "fragment", "last"}));
+        };
+        expectRows();
+        rows.modify();
+        expectRows();
+        rows = std::list<int>{7, 1, 6, 2, 5};
+        expectRows();
+        rows.clear();
+        expectRows();
+        rows = std::list<int>{3, 7};
+        expectRows();
+        EXPECT_EQ(rendered, 8);
+
+        render(div{}());
+    }
+
+    TEST_F(TestRender, StableElementCanBeResetAndDestroyedWhileItIsShown)
+    {
+        using Nui::Elements::div;
+        using namespace Nui::Attributes;
+
+        Observed<std::vector<int>> rows{std::vector<int>{1, 2, 3}};
+        StableElement stable;
+        int rendered = 0;
+
+        render(div{}(range(rows), [&](long long, int row) -> Nui::ElementRenderer {
+            if (row % 2 == 0)
+                return stabilize(stable, [&rendered](Dom::Element& parent, Renderer const& gen) {
+                    return div{id = "stable" + std::to_string(++rendered)}()(parent, gen);
+                });
+            return div{id = std::to_string(row)}();
+        }));
+        ASSERT_EQ(shownIds(), (std::vector<std::string>{"1", "stable1", "3"}));
+
+        stable.reset();
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"1", "stable1", "3"}));
+
+        rows[1] = 4;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"1", "stable2", "3"}));
+
+        stable.reset();
+        rows.modify();
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"1", "stable3", "3"}));
+
+        stable.destroy();
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"1", "3"}));
+        rows[1] = 6;
+        globalEventContext.executeActiveEventsImmediately();
+        EXPECT_EQ(shownIds(), (std::vector<std::string>{"1", "stable4", "3"}));
     }
 
     TEST_F(TestRender, StableElementStaysWhenItsSiblingsAreRenderedAgain)
