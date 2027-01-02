@@ -26,6 +26,10 @@ target_link_libraries(nui-backend-tests
         gtest
         gmock
 )
+if (WIN32)
+    # for boost asio
+    target_link_libraries(nui-backend-tests PRIVATE ws2_32)
+endif()
 target_compile_features(nui-backend-tests PRIVATE cxx_std_20)
 
 gtest_discover_tests(nui-backend-tests)
