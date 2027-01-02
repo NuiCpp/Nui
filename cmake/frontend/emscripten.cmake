@@ -78,6 +78,7 @@ function(nui_prepare_emscripten_target)
 
         add_custom_command(
             OUTPUT "${CMAKE_BINARY_DIR}/../bin/index.wasm"
+            DEPENDS ${NUI_PREPARE_EMSCRIPTEN_TARGET_ARGS_TARGET}
             COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_BINARY_DIR}/bin/index.wasm" "${CMAKE_BINARY_DIR}/../bin/index.wasm"
         )
 
