@@ -67,6 +67,17 @@ namespace Nui::Dom::Browser
         element.set(Nui::val{std::string{name}}, value);
     }
 
+    // The mocked elements have no properties of their own, so there is nothing to remember.
+    bool rememberProperty(Nui::val const&, std::string_view)
+    {
+        return false;
+    }
+
+    void restoreProperty(Nui::val const& element, std::string_view name)
+    {
+        Nui::val{element}.delete_(std::string{name});
+    }
+
     void setTextContent(Nui::val const& element, std::string_view text)
     {
         element.set("textContent", Nui::val{std::string{text}});

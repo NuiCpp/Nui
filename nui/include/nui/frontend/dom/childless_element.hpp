@@ -48,10 +48,12 @@ namespace Nui::Dom
         template <typename T>
         void setProperty(std::string_view key, std::optional<T> const& value)
         {
+            // Nothing to undo the first time, the element keeps what it has.
+            const bool isFirst = Browser::rememberProperty(element_, key);
             if (value)
                 setProperty(key, *value);
-            else
-                element_.delete_(std::string{key});
+            else if (!isFirst)
+                Browser::restoreProperty(element_, key);
         }
         void setProperty(std::string_view key, bool value)
         {

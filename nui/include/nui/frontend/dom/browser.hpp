@@ -24,5 +24,9 @@ namespace Nui::Dom::Browser
     void setAttribute(Nui::val const& element, std::string_view name, std::string_view value);
     void removeAttribute(Nui::val const& element, std::string_view name);
     void setProperty(Nui::val const& element, std::string_view name, Nui::val const& value);
+    /// Remembers what the property is before it is set. False when that was done before.
+    bool rememberProperty(Nui::val const& element, std::string_view name);
+    /// Gives a remembered property back what it was. What the user typed or checked is reset as well.
+    void restoreProperty(Nui::val const& element, std::string_view name);
     void setTextContent(Nui::val const& element, std::string_view text);
 }
