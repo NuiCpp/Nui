@@ -8,8 +8,6 @@
 #include <nui/frontend/utility/val_conversion.hpp>
 #include <nui/shared/on_destroy.hpp>
 
-#include <fmt/format.h>
-
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -239,7 +237,7 @@ namespace Nui
             }
             auto tempId = Nui::val::global("nui_rpc")["tempId"].as<uint32_t>() + 1;
             Nui::val::global("nui_rpc").set("tempId", tempId);
-            const auto tempIdString = fmt::format("temp_{}_{}", tempId, functionAddendum);
+            const auto tempIdString = "temp_" + std::to_string(tempId) + "_" + functionAddendum;
             Nui::val::global("nui_rpc")["frontend"].set(
                 tempIdString,
                 Nui::bind(

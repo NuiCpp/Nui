@@ -13,7 +13,6 @@ target_link_libraries(
         nui-events
         boost_preprocessor
         traits-library
-        fmt::fmt
         interval-tree
         boost_describe
         boost_mp11
