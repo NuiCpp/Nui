@@ -11,7 +11,7 @@ namespace Nui::FileDialog
             if (options.title)
                 json["title"] = *options.title;
             if (options.defaultPath)
-                json["defaultPath"] = options.defaultPath->string();
+                json["defaultPath"] = *options.defaultPath;
             json["filters"] = options.filters;
             json["forcePath"] = options.forcePath;
         }
@@ -25,7 +25,7 @@ namespace Nui::FileDialog
                 options.title = std::nullopt;
 
             if (json.contains("defaultPath"))
-                options.defaultPath = json["defaultPath"].get<std::string>();
+                options.defaultPath = json["defaultPath"].get<std::filesystem::path>();
             else
                 options.defaultPath = std::nullopt;
 
