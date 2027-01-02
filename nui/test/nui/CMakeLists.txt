@@ -49,14 +49,26 @@ set_target_properties(nui-tests
 # The parts of the backend's file dialogs that need no desktop.
 add_executable(nui-file-dialog-tests
     file_dialog/default_path_tests.cpp
+    file_dialog/file_dialog_tests.cpp
     ../../src/nui/backend/filesystem/file_dialog_options.cpp
+    ../../src/nui/backend/filesystem/file_dialog_request.cpp
     ../../src/nui/backend/filesystem/special_paths.cpp
 )
 target_include_directories(nui-file-dialog-tests PRIVATE
     ../../include
+    ../../src/nui/backend/filesystem
 )
 target_compile_features(nui-file-dialog-tests PRIVATE cxx_std_20)
 target_link_libraries(nui-file-dialog-tests PRIVATE gtest gtest_main nlohmann_json::nlohmann_json)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(NUI_TEST_GIO REQUIRED IMPORTED_TARGET gio-2.0)
+    target_sources(nui-file-dialog-tests PRIVATE
+        file_dialog/portal_messages_tests.cpp
+        ../../src/nui/backend/filesystem/linux/portal_messages.cpp
+    )
+    target_link_libraries(nui-file-dialog-tests PRIVATE PkgConfig::NUI_TEST_GIO)
+endif()
 gtest_discover_tests(nui-file-dialog-tests)
 set_target_properties(nui-file-dialog-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 
