@@ -166,6 +166,14 @@ namespace Nui
         {}
         virtual ~Implementation()
         {
+            // Destroying the view runs the event loop, the page may still post messages. They are dropped, because the
+            // members the original hook uses are destroyed before the view.
+            if (view)
+            {
+                view->install_message_hook([](std::string const&) {
+                    return false;
+                });
+            }
             if (view && !isRunning)
             {
 #ifdef __APPLE__
