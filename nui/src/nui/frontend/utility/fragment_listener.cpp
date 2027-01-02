@@ -26,7 +26,7 @@ namespace Nui
             Nui::bind(
                 [&fragment](Nui::val event) {
                     auto movedTo = event["newURL"].as<std::string>();
-                    auto hashPos = movedTo.find_last_of('#');
+                    auto hashPos = movedTo.find('#');
                     if (hashPos != std::string::npos)
                         fragment = movedTo.substr(hashPos + 1);
                     else
