@@ -1,4 +1,10 @@
-# Nui
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nui-dark.svg">
+    <img src="docs/images/nui.svg" alt="Nui" height="96">
+  </picture>
+</h1>
+
 A C++ WebView UI Library.
 Nui enables you to build C++ user interfaces using a browser window tied to a main process.
 
