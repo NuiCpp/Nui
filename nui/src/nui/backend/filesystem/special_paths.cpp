@@ -11,7 +11,7 @@
 #include <numeric>
 #include <iterator>
 #include <algorithm>
-#include <cctype>
+#include <string_view>
 
 namespace Nui
 {
@@ -151,13 +151,17 @@ namespace Nui
             return unresolvedPath;
 
         auto path = unresolvedPath;
-        auto lowerPath = path.string();
-        std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](unsigned char c) {
-            return std::tolower(c);
-        });
+        // Compared without conversion, which throws on Windows for characters outside of the system's code page.
+        auto const first = unresolvedPath.begin()->native();
+        auto const isFirst = [&first](std::string_view needle) {
+            return std::equal(first.begin(), first.end(), needle.begin(), needle.end(), [](auto character, char expected) {
+                auto const isUpper = character >= 'A' && character <= 'Z';
+                return (isUpper ? character - 'A' + 'a' : character) == expected;
+            });
+        };
 
-        auto tryAndMap = [&lowerPath, &path, &unresolvedPath](auto needle, std::filesystem::path (*func)()) {
-            if (lowerPath.starts_with(needle))
+        auto tryAndMap = [&isFirst, &path, &unresolvedPath](auto needle, std::filesystem::path (*func)()) {
+            if (isFirst(needle))
             {
                 path = std::accumulate(
                     std::next(std::begin(unresolvedPath)),

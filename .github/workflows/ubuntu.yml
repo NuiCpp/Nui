@@ -75,7 +75,9 @@ jobs:
 
       - name: Test
         working-directory: ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}}
-        run: ./tests/nui-tests
+        run: |
+          ./tests/nui-tests
+          ./tests/nui-file-dialog-tests
 
       - name: Render the basic example in Chrome
         working-directory: ${{github.workspace}}/build/clang_${{env.BUILD_TYPE}}
