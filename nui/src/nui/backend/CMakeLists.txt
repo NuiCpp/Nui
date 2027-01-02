@@ -8,6 +8,7 @@ add_library(nui-backend
         filesystem/special_paths.cpp
         filesystem/file_dialog.cpp
         filesystem/file_dialog_options.cpp
+        filesystem/file_dialog_request.cpp
         rpc_addons/fetch.cpp
         rpc_addons/file.cpp
         rpc_addons/throttle.cpp
@@ -76,11 +77,13 @@ else()
         PRIVATE
             $<$<STREQUAL:${NUI_BROWSER_ENGINE},native>:screen_nix.cpp>
             environment_variables_nix.cpp
+            filesystem/linux/file_dialog_linux.cpp
+            filesystem/linux/portal_messages.cpp
+            filesystem/linux/portal_request.cpp
     )
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(LIBSYSTEMD REQUIRED libsystemd)
-    target_include_directories(nui-backend PRIVATE ${LIBSYSTEMD_INCLUDE_DIRS})
-    target_link_libraries(nui-backend PRIVATE ${LIBSYSTEMD_LIBRARIES})
+    pkg_check_modules(NUI_GIO REQUIRED IMPORTED_TARGET gio-2.0)
+    target_link_libraries(nui-backend PRIVATE PkgConfig::NUI_GIO)
 endif()
 nui_set_target_output_directories(nui-backend)
 target_compile_features(nui-backend PUBLIC cxx_std_20)
