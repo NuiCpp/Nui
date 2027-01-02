@@ -103,7 +103,8 @@ namespace Nui::Detail
 
             if (ownContext().isFullRangeUpdate() || force)
             {
-                parent->clearChildren();
+                // Held until the new children are rendered.
+                const auto stabilized = parent->clearChildren();
                 if (!before_.empty())
                     parent->appendElements(before_, Renderer{.type = RendererType::Append, .isInRange = true});
                 renderedBeforeCount_ = parent->childCount();
@@ -435,7 +436,8 @@ namespace Nui::Detail
             if (!materialized)
                 return InvalidateRange;
 
-            materialized->clearChildren();
+            // Held until the new children are rendered.
+            const auto stabilized = materialized->clearChildren();
             const auto renderer = Renderer{.type = RendererType::Append, .isInRange = true};
             materialized->appendElements(unoptimizedRange_.before(), renderer);
 

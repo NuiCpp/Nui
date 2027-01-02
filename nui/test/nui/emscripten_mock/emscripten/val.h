@@ -416,6 +416,11 @@ namespace emscripten
             });
         }
 
+        bool strictlyEquals(val const& other) const
+        {
+            return *referenced_value_ == *other.referenced_value_;
+        }
+
         bool isUndefined() const
         {
             // default constructed, refers to no value

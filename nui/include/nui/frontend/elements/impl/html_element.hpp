@@ -174,8 +174,8 @@ namespace Nui
                     if (!childrenRefabricator || !parent || observedValues.isAnyExpired())
                         return false;
 
-                    // clear children
-                    parent->clearChildren();
+                    // clear children, held until the new ones are rendered
+                    const auto stabilized = parent->clearChildren();
                     if (replacesEvent)
                     {
                         parent->setChildrenEvent(
