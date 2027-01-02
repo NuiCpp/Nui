@@ -18,6 +18,7 @@
 #include "components/test_table.hpp"
 #include "components/test_dialog.hpp"
 #include "components/test_select.hpp"
+#include "components/test_text_input.hpp"
 #include "test_delocalized.hpp"
 #include "test_synchronized.hpp"
 #include "test_base64.hpp"
