@@ -125,9 +125,21 @@ function(nui_add_emscripten_target)
 
     message(STATUS "C++ standard of frontend subproject: ${TARGET_CXX_STANDARD}")
 
+    # Other build types are not passed on, debug frontends are very large and load slowly.
+    # CMAKE_OPTIONS come after this, so a build type that is set there always wins.
+    get_property(IS_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" BUILD_TYPE_UPPER)
+    if (BUILD_TYPE_UPPER STREQUAL "RELEASE" AND NOT IS_MULTI_CONFIG)
+        set(FRONTEND_BUILD_TYPE "-DCMAKE_BUILD_TYPE=Release")
+    else()
+        # Forgets the release build type if this build directory was configured with it before.
+        set(FRONTEND_BUILD_TYPE "-UCMAKE_BUILD_TYPE")
+    endif()
+
     set(CONFIGURE_COMMAND
         ${EMCMAKE} cmake
             "-DCMAKE_CXX_STANDARD=${TARGET_CXX_STANDARD}"
+            "${FRONTEND_BUILD_TYPE}"
             ${NUI_ADD_EMSCRIPTEN_TARGET_ARGS_CMAKE_OPTIONS}
             "-DNUI_NPM=${NUI_NPM}"
             "-DNUI_NODE=${NUI_NODE}"
