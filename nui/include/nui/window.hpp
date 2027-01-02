@@ -254,6 +254,12 @@ namespace Nui
          * @param options Additional options.
          */
         [[deprecated]] explicit Window(char const* title, bool debug = false);
+
+        /**
+         * @brief Closes the window. The native engines drop messages the page sends meanwhile: bound functions,
+         * onRpcAliveMessage and onRpcError are not called anymore. With the CEF engine they may still be called until
+         * the destructor returns.
+         */
         ~Window();
         Window(const Window&) = delete;
         Window& operator=(const Window&) = delete;
