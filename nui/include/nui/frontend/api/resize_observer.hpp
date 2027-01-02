@@ -2,9 +2,10 @@
 
 #include <nui/frontend/api/resize_observer_entry.hpp>
 #include <nui/frontend/val_wrapper.hpp>
-#include <nui/utility/move_detector.hpp>
 
 #include <functional>
+#include <memory>
+#include <vector>
 
 namespace Nui::WebApi
 {
@@ -20,9 +21,10 @@ namespace Nui::WebApi
             std::function<void(std::vector<ResizeObserverEntry> const&, ResizeObserver const&)> callback);
         ~ResizeObserver() override;
         ResizeObserver(ResizeObserver const&) = delete;
-        ResizeObserver(ResizeObserver&&) noexcept = default;
+        ResizeObserver(ResizeObserver&& other) noexcept;
         ResizeObserver& operator=(ResizeObserver const&) = delete;
-        ResizeObserver& operator=(ResizeObserver&&) noexcept = default;
+        /// Disconnects the observer that is replaced.
+        ResizeObserver& operator=(ResizeObserver&& other) noexcept;
 
         explicit ResizeObserver(Nui::val event);
 
@@ -69,7 +71,15 @@ namespace Nui::WebApi
         void unobserve(Nui::val target) const;
 
       private:
-        Nui::MoveDetector moveDetector_;
-        std::function<void(std::vector<ResizeObserverEntry> const&, ResizeObserver const&)> callback_;
+        /// Called from JS, so it has to stay where it is when the observer is moved.
+        struct Callback
+        {
+            std::function<void(std::vector<ResizeObserverEntry> const&, ResizeObserver const&)> function;
+            ResizeObserver const* observer;
+        };
+        explicit ResizeObserver(std::unique_ptr<Callback> callback);
+
+      private:
+        std::unique_ptr<Callback> callback_;
     };
 }
