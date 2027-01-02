@@ -396,6 +396,10 @@ namespace Nui
         /**
          * @brief Run a function on the main thread
          *
+         * On the native macOS engine the function may destroy another window. A block on the main dispatch queue must
+         * not, the destruction waits for that queue and never returns. A function that runs the event loop itself lets
+         * later dispatched functions run meanwhile.
+         *
          * @param func
          */
         void dispatch(std::function<void()> func);

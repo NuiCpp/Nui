@@ -100,6 +100,7 @@ namespace Nui
 #ifdef __APPLE__
 #    include "mac_webview_config_from_window_options.ipp"
 #    include "mac_main_menu.ipp"
+#    include "mac_helpers/main_thread.hpp"
 #elif defined(_WIN32)
 #    include <webview2_environment_options.hpp>
 #    ifndef _MSC_VER
@@ -185,6 +186,18 @@ namespace Nui
 #endif
             pool.stop();
             pool.join();
+        }
+
+        /**
+         * @brief Runs the function on the thread of run(). Can be called from any thread.
+         */
+        void dispatchToLoop(std::function<void()> func)
+        {
+#ifdef __APPLE__
+            MacOs::runOnMainThread(std::move(func));
+#else
+            view->dispatch(std::move(func));
+#endif
         }
 
         void initialize(bool debug, std::function<void*(void*)> onConfigure)
@@ -483,7 +496,7 @@ namespace Nui
     void Window::dispatch(std::function<void()> func)
     {
         std::scoped_lock lock{impl_->viewGuard};
-        impl_->view->dispatch(std::move(func));
+        impl_->dispatchToLoop(std::move(func));
     }
     //---------------------------------------------------------------------------------------------------------------------
     void Window::run()
@@ -544,7 +557,7 @@ namespace Nui
         // WebView2 and AppKit stop the loop of the calling thread, another thread hands the call to the loop's thread.
         if (!onLoopThread)
         {
-            impl_->view->dispatch([weak = impl_->weak_from_this()]() {
+            impl_->dispatchToLoop([weak = impl_->weak_from_this()]() {
                 const auto self = weak.lock();
                 if (!self)
                     return;
@@ -667,7 +680,7 @@ namespace Nui
         if (pthread_main_np() != 0)
             func();
         else
-            impl_->view->dispatch([weak = std::weak_ptr<Implementation>{impl_}, func = std::move(func)]() {
+            impl_->dispatchToLoop([weak = std::weak_ptr<Implementation>{impl_}, func = std::move(func)]() {
                 if (weak.lock())
                     func();
             });
@@ -728,7 +741,7 @@ namespace Nui
         }
         else
         {
-            impl_->view->dispatch([weak = std::weak_ptr<Implementation>{impl_}, js]() {
+            impl_->dispatchToLoop([weak = std::weak_ptr<Implementation>{impl_}, js]() {
                 if (const auto impl = weak.lock())
                     impl->view->eval(js);
             });
