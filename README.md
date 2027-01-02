@@ -59,6 +59,8 @@ Getting CEF, options and deployment: [The CEF browser engine](docs/cef_engine.md
 nui-sftp is a terminal emulator, file explorer and ssh & sftp client built using nui. It is my nui dogfooding project. It is a good example of a non-trivial application built with nui, and is available here:
 https://github.com/5cript/nui-sftp
 
+Its webpage is built with nui as well and shows what nui can do in a browser: https://nui-sftp.nuicpp.org ([source](https://github.com/5cript/nui-sftp/tree/main/webpage))
+
 ![Example nui-sftp](https://s3.g.s4.mega.io/jgemkib4a5fte35rktt5wxrwkw4ejk4ybemkf/nui-scp/images/nui-sftp-session.png)
 ![Example nui-sftp Settings](https://s3.g.s4.mega.io/jgemkib4a5fte35rktt5wxrwkw4ejk4ybemkf/nui-scp/images/nui-sftp-settings.png)
 
