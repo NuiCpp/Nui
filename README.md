@@ -37,6 +37,9 @@ On Linux and macOS, `NUI_BROWSER_ENGINE` picks the engine: `native` (default, We
 | `native` | No runtime to ship, small installs, engine updates come with the OS | Features and bugs depend on the OS's WebKit, WebKitGTK is slow on heavy UIs |
 | `cef` | One Chromium version everywhere, faster than WebKitGTK | About 350 MB more to ship, more memory for small apps, you ship Chromium's security fixes |
 
+On Linux, `native` prefers WebKitGTK 4.1 (GTK 3) and takes what is installed otherwise. To choose WebKitGTK 6.0 (GTK 4),
+configure with `-DWEBVIEW_WEBKITGTK_MODULE_NAME=webkitgtk-6.0`.
+
 To use CEF, configure with it, the code stays the same (on macOS, also call `nui_configure_application`):
 
 ```bash
