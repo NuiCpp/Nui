@@ -174,18 +174,15 @@ namespace Nui
                     return false;
                 });
             }
+#ifndef __APPLE__
+            // Not on macOS: the view's destructor runs the event loop anyway, and stopping a nested NSApplication run
+            // can stop the loop of another window as well.
             if (view && !isRunning)
             {
-#ifdef __APPLE__
-                // NSApplication's run discards a stop requested before the loop started, ask from inside it.
-                view->dispatch([view = view.get()]() {
-                    view->terminate();
-                });
-#else
                 view->terminate();
-#endif
                 view->run();
             }
+#endif
             pool.stop();
             pool.join();
         }
