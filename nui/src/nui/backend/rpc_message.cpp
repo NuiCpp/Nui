@@ -15,8 +15,9 @@ namespace Nui::Detail
                 (() => {{
                     const name = "{}";
                     const id = "{}";
+                    // Random start, so that late answers for a previous document do not find a function of this one.
                     globalThis.nui_rpc = (globalThis.nui_rpc || {{
-                        frontend: {{}}, backend: {{}}, tempId: 0, initialized: false
+                        frontend: {{}}, backend: {{}}, tempId: Math.floor(Math.random() * 2 ** 31), initialized: false
                     }});
                     globalThis.nui_rpc.engine = globalThis.nui_rpc.engine || "native";
                     globalThis.nui_rpc.backend[name] = (...args) => {{
