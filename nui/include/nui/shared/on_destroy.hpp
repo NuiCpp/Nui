@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <utility>
 
 namespace Nui
 {
@@ -8,40 +9,44 @@ namespace Nui
     {
       public:
         explicit OnDestroy(std::function<void()> onDestroy)
-            : wasMoved_{false}
-            , onDestroy_{std::move(onDestroy)}
+            : onDestroy_{std::move(onDestroy)}
         {}
         OnDestroy(OnDestroy const&) = delete;
         OnDestroy(OnDestroy&& other) noexcept
-            : wasMoved_{other.wasMoved_}
-            , onDestroy_{std::move(other.onDestroy_)}
-        {
-            other.wasMoved_ = true;
-        }
+            : onDestroy_{std::exchange(other.onDestroy_, nullptr)}
+        {}
         OnDestroy& operator=(OnDestroy const&) = delete;
+        /// Calls the function that is replaced, like destroying it does.
         OnDestroy& operator=(OnDestroy&& other) noexcept
         {
-            wasMoved_ = other.wasMoved_;
-            onDestroy_ = std::move(other.onDestroy_);
-            other.wasMoved_ = true;
+            if (this != &other)
+            {
+                trigger();
+                onDestroy_ = std::exchange(other.onDestroy_, nullptr);
+            }
             return *this;
         }
         ~OnDestroy()
         {
-            if (!wasMoved_ && onDestroy_)
+            if (onDestroy_)
                 onDestroy_();
         }
         void trigger()
         {
-            if (!wasMoved_ && onDestroy_)
+            if (onDestroy_)
             {
                 onDestroy_();
                 onDestroy_ = nullptr;
             }
         }
 
+      protected:
+        void disarm()
+        {
+            onDestroy_ = nullptr;
+        }
+
       private:
-        bool wasMoved_;
         std::function<void()> onDestroy_;
     };
 }

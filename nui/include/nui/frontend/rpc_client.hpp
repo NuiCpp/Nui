@@ -326,27 +326,40 @@ namespace Nui
                 : OnDestroy{[]() {}}
             {}
             explicit AutoUnregister(std::string name)
-                : OnDestroy{[name = std::move(name)]() {
+                : OnDestroy{[name]() {
                     unregisterFunction(name);
                 }}
+                , name_{std::move(name)}
             {}
             ~AutoUnregister() = default;
 
             AutoUnregister(AutoUnregister const&) = delete;
             AutoUnregister(AutoUnregister&& other) noexcept
                 : OnDestroy{std::move(other)}
+                , name_{std::exchange(other.name_, {})}
             {}
             AutoUnregister& operator=(AutoUnregister const&) = delete;
+            /// Unregisters the function that is replaced, unless the new one was registered with the same name.
             AutoUnregister& operator=(AutoUnregister&& other) noexcept
             {
-                OnDestroy::operator=(std::move(other));
+                if (this != &other)
+                {
+                    if (name_ == other.name_)
+                        disarm();
+                    OnDestroy::operator=(std::move(other));
+                    name_ = std::exchange(other.name_, {});
+                }
                 return *this;
             }
 
             void reset()
             {
                 trigger();
+                name_.clear();
             }
+
+          private:
+            std::string name_{};
         };
 
         template <typename FunctionT>
